@@ -1,11 +1,13 @@
 import type { SceneConfig, SceneId, SequenceManifest } from "./types";
 
+const MANIFEST_VERSION_QUERY = "opt1080p-v2";
+
 export const SCENE_CONFIGS: Record<SceneId, SceneConfig> = {
   aadhya: {
     id: "aadhya",
     title: "Aadhya",
     subtitle: "Traditional Bridal Makeup",
-    manifestUrl: "/sequences/aadhya/manifest.json",
+    manifestUrl: `/sequences/aadhya/manifest.json?v=${MANIFEST_VERSION_QUERY}`,
     // Bias vertical focal point slightly upper-center for portrait framing on tall viewports.
     focalPoint: { x: 0.5, y: 0.35 },
   },
@@ -13,15 +15,10 @@ export const SCENE_CONFIGS: Record<SceneId, SceneConfig> = {
     id: "meera",
     title: "Meera",
     subtitle: "Contemporary Glamour",
-    manifestUrl: "/sequences/meera/manifest.json",
+    manifestUrl: `/sequences/meera/manifest.json?v=${MANIFEST_VERSION_QUERY}`,
     focalPoint: { x: 0.5, y: 0.35 },
   },
 };
-
-export const SCENE_LIST: readonly SceneConfig[] = [
-  SCENE_CONFIGS.aadhya,
-  SCENE_CONFIGS.meera,
-];
 
 const manifestCache = new Map<SceneId, SequenceManifest>();
 const inFlightManifests = new Map<SceneId, Promise<SequenceManifest>>();
@@ -38,7 +35,7 @@ export async function loadSceneManifest(
   let pending = inFlightManifests.get(sceneId);
   if (!pending) {
     const config = SCENE_CONFIGS[sceneId];
-    pending = fetch(config.manifestUrl, { cache: "force-cache" })
+    pending = fetch(config.manifestUrl, { cache: "no-cache" })
       .then(async (response) => {
         if (!response.ok) {
           throw new Error(
@@ -46,6 +43,15 @@ export async function loadSceneManifest(
           );
         }
         const manifest = (await response.json()) as SequenceManifest;
+        if (
+          manifest.version < 2 ||
+          typeof manifest.assetVersion !== "string" ||
+          !manifest.assetVersion.startsWith("opt1080p-v2-")
+        ) {
+          throw new Error(
+            `Stale or unversioned manifest received for "${sceneId}"`
+          );
+        }
         manifestCache.set(sceneId, manifest);
         return manifest;
       })
@@ -91,5 +97,5 @@ export function getAssetUrl(
   assetIndex: number
 ): string {
   const asset = manifest.uniqueAssets[assetIndex];
-  return `${manifest.basePath}/${asset.file}`;
+  return `${manifest.basePath}/${asset.file}?v=${encodeURIComponent(manifest.assetVersion)}`;
 }

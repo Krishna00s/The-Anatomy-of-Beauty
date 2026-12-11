@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-Prepare deduplicated WebP frame sequences and manifests for The Art of MakeUp.
+Prepare deduplicated, versioned WebP frame sequences and manifests for The Anatomy of Beauty.
 
-Reads the source ZIP archives in Docs/ without modifying them, extracts each
-scene to a temporary directory, validates WebP headers, dimensions, and
+Reads the optimized source ZIP archives in Docs/ without modifying them, extracts
+each scene to a temporary directory, validates WebP headers, dimensions, and
 sequential naming, performs exact byte-identical SHA-256 deduplication per
-scene, copies unique physical frames untouched to public/sequences/<scene>/frames/,
-and writes public/sequences/<scene>/manifest.json.
+scene, copies unique physical frames untouched to
+public/sequences/<scene>/<assetVersion>/frames/, and writes
+public/sequences/<scene>/manifest.json.
 """
 
 from __future__ import annotations
@@ -42,19 +43,19 @@ SCENES: Tuple[SceneSpec, ...] = (
         slug="aadhya",
         title="Aadhya",
         subtitle="Traditional Bridal Makeup",
-        archive_name="Aadhya_Final_HQ.zip",
+        archive_name="Aadhya_Optimized_1080p.zip",
         archive_prefix="Aadhya",
-        expected_frames=600,
-        fps=30,
+        expected_frames=400,
+        fps=20,
     ),
     SceneSpec(
         slug="meera",
         title="Meera",
         subtitle="Contemporary Glamour",
-        archive_name="Meera_Final_HQ.zip",
+        archive_name="Meera_Optimized_1080p.zip",
         archive_prefix="Meera",
-        expected_frames=300,
-        fps=30,
+        expected_frames=200,
+        fps=20,
     ),
 )
 
@@ -143,16 +144,19 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
             )
 
     out_scene_dir = project_root / "public" / "sequences" / spec.slug
-    out_frames_dir = out_scene_dir / "frames"
-    if out_frames_dir.exists():
-        shutil.rmtree(out_frames_dir)
-    out_frames_dir.mkdir(parents=True, exist_ok=True)
+    if out_scene_dir.exists():
+        shutil.rmtree(out_scene_dir)
+
+    # First pass over extracted files to compute deduplicated assets and deterministic version tag.
+    staging_frames_dir = temp_root / f"{spec.slug}-staging"
+    staging_frames_dir.mkdir(parents=True, exist_ok=True)
 
     hash_to_asset: Dict[str, dict] = {}
     unique_assets: List[dict] = []
     logical_frames: List[dict] = []
     total_logical_bytes = 0
     total_unique_bytes = 0
+    version_hasher = hashlib.sha256()
 
     for logical_index, src_path in enumerate(extracted_files):
         raw_bytes = src_path.read_bytes()
@@ -167,12 +171,13 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
             )
 
         digest = hashlib.sha256(raw_bytes).hexdigest()
+        version_hasher.update(digest.encode("ascii"))
         asset = hash_to_asset.get(digest)
 
         if asset is None:
             asset_index = len(unique_assets)
             asset_filename = f"{asset_index + 1:04d}.webp"
-            dest_path = out_frames_dir / asset_filename
+            dest_path = staging_frames_dir / asset_filename
             shutil.copyfile(src_path, dest_path)
 
             # Verify byte-identical copy
@@ -202,8 +207,15 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
             }
         )
 
+    asset_version = f"opt1080p-v2-{version_hasher.hexdigest()[:8]}"
+    out_frames_dir = out_scene_dir / asset_version / "frames"
+    out_frames_dir.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(staging_frames_dir), str(out_frames_dir))
+
     manifest = {
-        "version": 1,
+        "version": 2,
+        "assetVersion": asset_version,
+        "sourceArchive": spec.archive_name,
         "scene": spec.slug,
         "title": spec.title,
         "subtitle": spec.subtitle,
@@ -216,7 +228,7 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
         "uniqueFrameCount": len(unique_assets),
         "logicalBytes": total_logical_bytes,
         "uniqueBytes": total_unique_bytes,
-        "basePath": f"/sequences/{spec.slug}/frames",
+        "basePath": f"/sequences/{spec.slug}/{asset_version}/frames",
         "uniqueAssets": unique_assets,
         "frames": logical_frames,
     }
@@ -226,6 +238,7 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
 
     return {
         "scene": spec.slug,
+        "assetVersion": asset_version,
         "logicalFrameCount": manifest["logicalFrameCount"],
         "uniqueFrameCount": manifest["uniqueFrameCount"],
         "logicalBytes": total_logical_bytes,

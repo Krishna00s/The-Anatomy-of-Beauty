@@ -35,6 +35,8 @@ export interface LogicalFrameEntry {
 
 export interface SequenceManifest {
   version: number;
+  assetVersion: string;
+  sourceArchive?: string;
   scene: SceneId;
   title: string;
   subtitle: string;
@@ -81,32 +83,3 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   immediateNeighbors: 2,
   jumpThreshold: 4,
 };
-
-export interface RendererDiagnosticsSnapshot {
-  activeScene: SceneId;
-  displayedScene: SceneId | null;
-  logicalFrameCount: number;
-  requestedLogicalFrame: number;
-  displayedLogicalFrame: number | null;
-  physicalAssetIndex: number | null;
-  frameDelta: number | null;
-  isPlaying: boolean;
-  direction: PlaybackDirection;
-  fps: number;
-  browserFps: number;
-  presentedFps: number;
-  cachedBitmapCount: number;
-  estimatedMemoryBytes: number;
-  pendingDecodeMemoryBytes: number;
-  cacheBudgetBytes: number;
-  activeFetches: number;
-  queuedFetches: number;
-  activeDecodes: number;
-  queuedDecodes: number;
-  avgFetchMs: number;
-  avgDecodeMs: number;
-  failedRequests: number;
-  backingWidth: number;
-  backingHeight: number;
-  isManifestLoading: boolean;
-}

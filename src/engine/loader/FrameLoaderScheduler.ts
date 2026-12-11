@@ -49,10 +49,6 @@ interface DecodedResult {
   height: number;
 }
 
-function wrapLogicalIndex(index: number, count: number): number {
-  return ((index % count) + count) % count;
-}
-
 async function decodeWithImageElement(blob: Blob): Promise<DecodedResult> {
   const objectUrl = URL.createObjectURL(blob);
   const img = new Image();
@@ -118,11 +114,9 @@ export class FrameLoaderScheduler {
 
   private activeManifest: SequenceManifest | null = null;
   private activeSceneId: SceneId = "aadhya";
-  private requestedLogicalFrame = 0;
   private requestedGlobalFrame = -1;
   private displayedKey: string | null = null;
   private requestedKey: string | null = null;
-  private direction: PlaybackDirection = 1;
   private windowPriorities = new Map<string, number>();
   private disposed = false;
 
@@ -165,94 +159,6 @@ export class FrameLoaderScheduler {
 
   setDisplayedKey(key: string | null): void {
     this.displayedKey = key;
-  }
-
-  /**
-   * Recompute the directional loading window around `requestedLogicalFrame`,
-   * cancel obsolete fetches/queued decodes, and schedule missing assets.
-   */
-  scheduleWindow(
-    manifest: SequenceManifest,
-    requestedLogicalFrame: number,
-    direction: PlaybackDirection,
-    displayedKey: string | null
-  ): void {
-    if (this.disposed) return;
-
-    const count = manifest.logicalFrameCount;
-    if (count <= 0) return;
-
-    const safeFrame = wrapLogicalIndex(requestedLogicalFrame, count);
-    const frameEntry = manifest.frames[safeFrame];
-    if (!frameEntry) return;
-
-    const sceneChanged = this.activeSceneId !== manifest.scene;
-    const prevFrame = this.requestedLogicalFrame;
-    const rawDelta = Math.abs(safeFrame - prevFrame);
-    const wrappedDelta = Math.min(rawDelta, count - rawDelta);
-    const isSignificantJump =
-      sceneChanged || wrappedDelta >= this.config.jumpThreshold;
-
-    this.activeManifest = manifest;
-    this.activeSceneId = manifest.scene;
-    this.requestedLogicalFrame = safeFrame;
-    this.direction = direction;
-    this.displayedKey = displayedKey;
-    this.requestedKey = getAssetKey(manifest.scene, frameEntry.assetIndex);
-
-    // Build ordered directional window of logical indices -> deduplicated by physical asset.
-    const desiredAssets = new Map<string, DesiredAssetTask>();
-    const newPriorities = new Map<string, number>();
-    let rankCounter = 0;
-
-    const addLogicalFrame = (logicalIndex: number) => {
-      const wrapped = wrapLogicalIndex(logicalIndex, count);
-      const entry = manifest.frames[wrapped];
-      if (!entry) return;
-      const key = getAssetKey(manifest.scene, entry.assetIndex);
-      if (newPriorities.has(key)) return;
-
-      const priority = rankCounter++;
-      newPriorities.set(key, priority);
-      desiredAssets.set(key, {
-        key,
-        sceneId: manifest.scene,
-        assetIndex: entry.assetIndex,
-        url: getAssetUrl(manifest, entry.assetIndex),
-        width: manifest.width,
-        height: manifest.height,
-        priority,
-      });
-    };
-
-    // 1. Requested frame (highest priority).
-    addLogicalFrame(safeFrame);
-
-    // 2. Immediate neighbors (favoring playback direction first).
-    for (let offset = 1; offset <= this.config.immediateNeighbors; offset += 1) {
-      addLogicalFrame(safeFrame + offset * direction);
-      addLogicalFrame(safeFrame - offset * direction);
-    }
-
-    // 3. Frames in the current playback direction.
-    for (
-      let offset = this.config.immediateNeighbors + 1;
-      offset <= this.config.windowAhead;
-      offset += 1
-    ) {
-      addLogicalFrame(safeFrame + offset * direction);
-    }
-
-    // 4. Recently passed frames.
-    for (
-      let offset = this.config.immediateNeighbors + 1;
-      offset <= this.config.windowBehind;
-      offset += 1
-    ) {
-      addLogicalFrame(safeFrame - offset * direction);
-    }
-
-    this.applyDesiredWindow(desiredAssets, newPriorities, isSignificantJump);
   }
 
   /**
@@ -304,9 +210,7 @@ export class FrameLoaderScheduler {
 
     this.activeManifest = target.manifest;
     this.activeSceneId = target.manifest.scene;
-    this.requestedLogicalFrame = target.localFrame;
     this.requestedGlobalFrame = safeGlobal;
-    this.direction = direction;
     this.displayedKey = displayedKey;
     this.requestedKey = getAssetKey(
       target.manifest.scene,

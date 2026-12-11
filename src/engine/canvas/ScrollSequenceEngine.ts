@@ -48,8 +48,8 @@ function buildAssetLogicalLookup(
 }
 
 /**
- * Native scroll-driven persistent Canvas 2D renderer spanning both Aadhya (0-599)
- * and Meera (600-899) as one continuous logical timeline.
+ * Native scroll-driven persistent Canvas 2D renderer spanning both Aadhya (0-399)
+ * and Meera (400-599) as one continuous logical timeline.
  */
 export class ScrollSequenceEngine {
   private readonly canvas: HTMLCanvasElement;

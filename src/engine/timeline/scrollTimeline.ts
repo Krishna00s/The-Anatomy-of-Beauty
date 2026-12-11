@@ -10,11 +10,11 @@ export interface ScrollSegmentConfig {
 
 /**
  * Configurable continuous scroll timeline preserving the 2:1 duration ratio
- * between Aadhya (600 frames) and Meera (300 frames).
+ * between Aadhya (400 frames) and Meera (200 frames).
  */
 export const SCROLL_TIMELINE_SEGMENTS: readonly ScrollSegmentConfig[] = [
-  { sceneId: "aadhya", scrollVh: 600, globalStart: 0, frameCount: 600 },
-  { sceneId: "meera", scrollVh: 300, globalStart: 600, frameCount: 300 },
+  { sceneId: "aadhya", scrollVh: 600, globalStart: 0, frameCount: 400 },
+  { sceneId: "meera", scrollVh: 300, globalStart: 400, frameCount: 200 },
 ];
 
 export const TOTAL_SCROLL_VH = SCROLL_TIMELINE_SEGMENTS.reduce(
