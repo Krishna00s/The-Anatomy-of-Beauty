@@ -28,6 +28,29 @@ export const TOTAL_GLOBAL_FRAMES = SCROLL_TIMELINE_SEGMENTS.reduce(
   0
 );
 
+export interface ScrollHeroSyncState {
+  introProgress: number;
+  sequenceProgress: number;
+  scrollY: number;
+  introHeightPx: number;
+  maxScrollY: number;
+  activeScene: SceneId;
+}
+
+export function measureScrollMetrics(): {
+  introHeightPx: number;
+  maxScrollY: number;
+  maxSequenceScrollY: number;
+} {
+  const scrollHeight = document.documentElement.scrollHeight;
+  const viewportHeight = window.innerHeight || 1;
+  const introEl = document.querySelector<HTMLElement>("[data-scroll-intro]");
+  const introHeightPx = introEl ? Math.max(0, introEl.offsetHeight) : 0;
+  const maxScrollY = Math.max(1, scrollHeight - viewportHeight);
+  const maxSequenceScrollY = Math.max(1, maxScrollY - introHeightPx);
+  return { introHeightPx, maxScrollY, maxSequenceScrollY };
+}
+
 export interface ResolvedScrollTarget {
   scrollProgress: number;
   targetFrameFloat: number;

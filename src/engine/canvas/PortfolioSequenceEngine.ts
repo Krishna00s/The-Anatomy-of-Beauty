@@ -11,10 +11,13 @@ import {
   SCENE_CONFIGS,
 } from "../timeline/scenes";
 import {
+  measureScrollMetrics,
   resolveScrollTarget,
   SCROLL_TIMELINE_SEGMENTS,
   TOTAL_GLOBAL_FRAMES,
+  TOTAL_SCROLL_VH,
   type ScrollDiagnosticsSnapshot,
+  type ScrollHeroSyncState,
   type ScrollSegmentConfig,
 } from "../timeline/scrollTimeline";
 import {
@@ -169,6 +172,9 @@ export class PortfolioSequenceEngine {
 
   private scrollY = 0;
   private maxScrollY = 1;
+  private introHeightPx = 0;
+  private maxSequenceScrollY = 1;
+  private introProgress = 0;
   private lastScrollY = 0;
   private lastScrollChangeAt = 0;
   private scrollDirection: PlaybackDirection | 0 = 0;
@@ -221,6 +227,7 @@ export class PortfolioSequenceEngine {
   private schedulerIntervalId: number | null = null;
   private diagnosticsTimerId: number | null = null;
   private diagnosticsListener: ScrollDiagnosticsListener | null = null;
+  private heroSyncListener: ((state: ScrollHeroSyncState) => void) | null = null;
   private disposed = false;
 
   constructor(
@@ -302,6 +309,47 @@ export class PortfolioSequenceEngine {
 
     this.startLoop();
     void this.initializeManifestsAndBuffer();
+  }
+
+  subscribeHeroSync(listener: (state: ScrollHeroSyncState) => void): () => void {
+    this.heroSyncListener = listener;
+    listener({
+      introProgress: this.introProgress,
+      sequenceProgress: this.scrollProgress,
+      scrollY: this.scrollY,
+      introHeightPx: this.introHeightPx,
+      maxScrollY: this.maxScrollY,
+      activeScene: this.activeSceneId,
+    });
+    return () => {
+      if (this.heroSyncListener === listener) {
+        this.heroSyncListener = null;
+      }
+    };
+  }
+
+  scrollToSection(section: "hero" | "aadhya" | "meera"): void {
+    let targetY = 0;
+    if (section === "aadhya") {
+      targetY = this.introHeightPx;
+    } else if (section === "meera") {
+      const aadhyaSeg = this.segmentsConfig.find((s) => s.sceneId === "aadhya");
+      const aadhyaRatio = aadhyaSeg
+        ? aadhyaSeg.scrollVh / Math.max(1, TOTAL_SCROLL_VH)
+        : 0.655;
+      targetY = Math.round(
+        this.introHeightPx + this.maxSequenceScrollY * aadhyaRatio
+      );
+    }
+
+    if (this.lenis && !this.prefersReducedMotion) {
+      this.lenis.scrollTo(targetY, { duration: 1.15 });
+    } else {
+      window.scrollTo({
+        top: targetY,
+        behavior: this.prefersReducedMotion ? "auto" : "smooth",
+      });
+    }
   }
 
   subscribeDiagnostics(
@@ -432,9 +480,10 @@ export class PortfolioSequenceEngine {
   };
 
   private measureMaxScroll(): void {
-    const scrollHeight = document.documentElement.scrollHeight;
-    const viewportHeight = window.innerHeight || 1;
-    this.maxScrollY = Math.max(1, scrollHeight - viewportHeight);
+    const metrics = measureScrollMetrics();
+    this.introHeightPx = metrics.introHeightPx;
+    this.maxScrollY = metrics.maxScrollY;
+    this.maxSequenceScrollY = metrics.maxSequenceScrollY;
   }
 
   private async initializeManifestsAndBuffer(): Promise<void> {
@@ -568,9 +617,15 @@ export class PortfolioSequenceEngine {
     this.lastScrollY = currentY;
     this.scrollY = currentY;
 
+    this.introProgress =
+      this.introHeightPx > 0
+        ? Math.min(1, Math.max(0, currentY / this.introHeightPx))
+        : 1;
+
+    const sequenceScrollY = Math.max(0, currentY - this.introHeightPx);
     const progress =
-      this.maxScrollY > 0
-        ? Math.min(1, Math.max(0, currentY / this.maxScrollY))
+      this.maxSequenceScrollY > 0
+        ? Math.min(1, Math.max(0, sequenceScrollY / this.maxSequenceScrollY))
         : 0;
     const resolved = resolveScrollTarget(progress, this.segmentsConfig);
     const targetChanged =
@@ -672,6 +727,17 @@ export class PortfolioSequenceEngine {
 
       if (this.manifestsReady) {
         this.presentFrameIfReady(now);
+      }
+
+      if (this.heroSyncListener) {
+        this.heroSyncListener({
+          introProgress: this.introProgress,
+          sequenceProgress: this.scrollProgress,
+          scrollY: this.scrollY,
+          introHeightPx: this.introHeightPx,
+          maxScrollY: this.maxScrollY,
+          activeScene: this.activeSceneId,
+        });
       }
 
       this.rafId = window.requestAnimationFrame(tick);
@@ -1300,6 +1366,7 @@ export class PortfolioSequenceEngine {
     this.manifests.clear();
     this.globalFrames = [];
     this.diagnosticsListener = null;
+    this.heroSyncListener = null;
     this.bufferingListener = null;
   }
 }

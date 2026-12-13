@@ -1,14 +1,26 @@
 @import "tailwindcss";
 
 :root {
-  --background: #080808;
-  --foreground: #f5f3ef;
+  --background: #0b0b0b;
+  --foreground: #f4f0ea;
+  --ivory: #f4f0ea;
+  --kohl: #0b0b0b;
+  --bronze: #b69a70;
+  --nude: #c89d8b;
+  --rouge: #681b27;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-ivory: var(--ivory);
+  --color-kohl: var(--kohl);
+  --color-bronze: var(--bronze);
+  --color-nude: var(--nude);
+  --color-rouge: var(--rouge);
+  --font-display: var(--font-display), "Playfair Display", Georgia, serif;
+  --font-sans: var(--font-sans), "Manrope", system-ui, -apple-system, sans-serif;
+  --font-script: var(--font-script), cursive;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -17,4 +29,83 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
+}
+
+@keyframes loader-line-descend {
+  from {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes loader-wordmark-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes loader-stroke-draw {
+  from {
+    stroke-dashoffset: 360;
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes scroll-cue-pulse {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translateY(4px);
+    opacity: 1;
+  }
+}
+
+.animate-loader-line {
+  transform-origin: top center;
+  animation: loader-line-descend 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-loader-wordmark {
+  animation: loader-wordmark-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+.animate-loader-stroke {
+  stroke-dasharray: 360;
+  stroke-dashoffset: 360;
+  animation: loader-stroke-draw 1.1s cubic-bezier(0.4, 0, 0.2, 1) 0.25s forwards;
+}
+
+.animate-scroll-cue {
+  animation: scroll-cue-pulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-loader-line,
+  .animate-loader-wordmark,
+  .animate-loader-stroke,
+  .animate-scroll-cue {
+    animation: none !important;
+    stroke-dashoffset: 0 !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }

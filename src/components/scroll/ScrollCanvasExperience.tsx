@@ -1,6 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { BrandLoader } from "@/components/hero/BrandLoader";
+import { BrandNav } from "@/components/hero/BrandNav";
+import {
+  HERO_STILLS,
+  HeroOpeningLayer,
+} from "@/components/hero/HeroOpeningLayer";
 import {
   PortfolioSequenceEngine,
   type BufferingState,
@@ -9,12 +21,14 @@ import { ScrollSequenceEngine } from "@/engine/canvas/ScrollSequenceEngine";
 import {
   SCROLL_TIMELINE_SEGMENTS,
   type ScrollDiagnosticsSnapshot,
+  type ScrollHeroSyncState,
 } from "@/engine/timeline/scrollTimeline";
 import type { RendererMode } from "@/engine/timeline/types";
 
 type ActiveEngineInstance = PortfolioSequenceEngine | ScrollSequenceEngine;
 
 const subscribeNoop = () => () => {};
+const LOADER_SAFETY_FALLBACK_MS = 2600;
 
 function formatMiB(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
@@ -49,6 +63,9 @@ function resolveRendererModeServer(): RendererMode {
 export function ScrollCanvasExperience() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<ActiveEngineInstance | null>(null);
+  const heroUpdaterRef = useRef<((state: ScrollHeroSyncState) => void) | null>(
+    null
+  );
 
   const rendererMode = useSyncExternalStore(
     subscribeNoop,
@@ -66,6 +83,57 @@ export function ScrollCanvasExperience() {
     hasVisibleFrame: false,
   });
 
+  const [heroPortraitReady, setHeroPortraitReady] = useState(false);
+  const [fontsReady, setFontsReady] = useState(false);
+  const [safetyReady, setSafetyReady] = useState(false);
+  const [heroRevealed, setHeroRevealed] = useState(false);
+  const [loaderDone, setLoaderDone] = useState(false);
+
+  // Critical hero asset readiness (no fake progress timers)
+  useEffect(() => {
+    let active = true;
+    const primaryImg = new Image();
+    primaryImg.decoding = "async";
+    const markPortrait = () => {
+      if (active) setHeroPortraitReady(true);
+    };
+    primaryImg.onload = () => {
+      if (typeof primaryImg.decode === "function") {
+        primaryImg.decode().then(markPortrait, markPortrait);
+      } else {
+        markPortrait();
+      }
+    };
+    primaryImg.onerror = markPortrait;
+    primaryImg.src = HERO_STILLS[0].src;
+
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(
+        () => {
+          if (active) setFontsReady(true);
+        },
+        () => {
+          if (active) setFontsReady(true);
+        }
+      );
+    } else {
+      queueMicrotask(() => {
+        if (active) setFontsReady(true);
+      });
+    }
+
+    const fallbackId = window.setTimeout(() => {
+      if (active) setSafetyReady(true);
+    }, LOADER_SAFETY_FALLBACK_MS);
+
+    return () => {
+      active = false;
+      window.clearTimeout(fallbackId);
+      primaryImg.onload = null;
+      primaryImg.onerror = null;
+    };
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -78,12 +146,35 @@ export function ScrollCanvasExperience() {
           });
 
     engineRef.current = engine;
+    const unsubscribeHero = engine.subscribeHeroSync((state) => {
+      heroUpdaterRef.current?.(state);
+    });
 
     return () => {
+      unsubscribeHero();
       engine.dispose();
       engineRef.current = null;
     };
   }, [rendererMode]);
+
+  const registerHeroUpdater = useCallback(
+    (fn: (state: ScrollHeroSyncState) => void) => {
+      heroUpdaterRef.current = fn;
+      return () => {
+        if (heroUpdaterRef.current === fn) {
+          heroUpdaterRef.current = null;
+        }
+      };
+    },
+    []
+  );
+
+  const handleNavigateSection = useCallback(
+    (section: "hero" | "aadhya" | "meera") => {
+      engineRef.current?.scrollToSection(section);
+    },
+    []
+  );
 
   // Toggle diagnostics with the D key; hidden by default with zero React updates.
   useEffect(() => {
@@ -123,11 +214,18 @@ export function ScrollCanvasExperience() {
     }, 100);
   }, [showDiagnostics, rendererMode]);
 
-  const showBufferingIndicator =
-    rendererMode === "portfolio" && !buffering.isReady;
+  const canvasOpeningReady =
+    rendererMode === "bounded" || buffering.hasVisibleFrame || buffering.isReady;
+  const loaderProgress = safetyReady
+    ? 100
+    : (fontsReady ? 20 : 0) +
+      (heroPortraitReady ? 50 : 0) +
+      (canvasOpeningReady ? 30 : Math.round((buffering.progress / 100) * 20));
+  const criticalAssetsReady =
+    safetyReady || (fontsReady && heroPortraitReady && canvasOpeningReady);
 
   return (
-    <div className="relative w-full bg-[#080808]">
+    <div className="relative w-full bg-[#0B0B0B]">
       {/* Fixed persistent fullscreen opaque Canvas 2D surface */}
       <canvas
         ref={canvasRef}
@@ -135,35 +233,35 @@ export function ScrollCanvasExperience() {
         className="pointer-events-none fixed inset-0 block h-dvh w-screen"
       />
 
-      {/* Minimal buffering indicator (pointer-events-none so scroll stays unblocked) */}
-      <div
-        aria-hidden={!showBufferingIndicator}
-        className={`pointer-events-none fixed inset-0 z-10 flex flex-col items-center justify-center transition-opacity duration-500 ease-out ${
-          showBufferingIndicator
-            ? buffering.hasVisibleFrame
-              ? "bg-black/45 opacity-100"
-              : "bg-[#080808] opacity-100"
-            : "opacity-0"
-        }`}
-      >
-        <div className="flex w-full max-w-xs flex-col items-center px-6 text-center">
-          <div className="mb-3 font-mono text-[10px] uppercase tracking-[0.26em] text-neutral-400">
-            Buffering Sequence
-          </div>
-          <div className="mb-2 h-[2px] w-full overflow-hidden rounded-full bg-white/15">
-            <div
-              className="h-full bg-white transition-all duration-200 ease-out"
-              style={{ width: `${buffering.progress}%` }}
-            />
-          </div>
-          <div className="font-mono text-[10px] tabular-nums text-neutral-400">
-            {buffering.progress}%
-          </div>
-        </div>
-      </div>
+      {/* Editorial Hero Opening + Scroll Transition into The Anatomy of Beauty */}
+      <HeroOpeningLayer
+        revealed={heroRevealed}
+        registerHeroUpdater={registerHeroUpdater}
+        onEnterCinematic={() => handleNavigateSection("aadhya")}
+      />
 
-      {/* Invisible native scroll-driving layout derived from SCROLL_TIMELINE_SEGMENTS + 100dvh viewport */}
+      {/* Minimal Top Navigation */}
+      <BrandNav
+        visible={heroRevealed}
+        onNavigateSection={handleNavigateSection}
+      />
+
+      {/* Full-viewport Ivory Loader separating horizontally into the Hero */}
+      {!loaderDone && (
+        <BrandLoader
+          progress={loaderProgress}
+          isReady={criticalAssetsReady}
+          onPanelsOpening={() => setHeroRevealed(true)}
+          onRevealComplete={() => setLoaderDone(true)}
+        />
+      )}
+
+      {/* Single continuous native scroll-driving layout: Intro Hero + 570vh (Aadhya) + 300vh (Meera) + 100dvh */}
       <div aria-hidden="true" className="pointer-events-none w-full">
+        <div
+          data-scroll-intro="true"
+          className="h-[150dvh] w-full md:h-[165dvh]"
+        />
         {SCROLL_TIMELINE_SEGMENTS.map((segment) => (
           <div
             key={segment.sceneId}
@@ -178,7 +276,7 @@ export function ScrollCanvasExperience() {
       {showDiagnostics && snapshot && (
         <aside
           aria-label="Scroll renderer diagnostics"
-          className="fixed right-3 top-3 z-20 w-[min(92vw,370px)] rounded-md border border-white/12 bg-black/84 p-3 font-mono text-[11px] leading-relaxed text-neutral-200 backdrop-blur-sm sm:right-5 sm:top-5"
+          className="fixed right-3 top-20 z-30 w-[min(92vw,370px)] rounded-md border border-white/12 bg-black/84 p-3 font-mono text-[11px] leading-relaxed text-neutral-200 backdrop-blur-sm sm:right-5 sm:top-20"
         >
           <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1.5 text-[10px] uppercase tracking-[0.18em] text-neutral-400">
             <span>
