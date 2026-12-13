@@ -2,6 +2,8 @@ export type SceneId = "aadhya" | "meera";
 
 export type PlaybackDirection = 1 | -1;
 
+export type RendererMode = "portfolio" | "bounded";
+
 export interface FocalPoint {
   /** Normalized horizontal focus [0..1], where 0.5 is center. */
   x: number;
@@ -37,6 +39,7 @@ export interface SequenceManifest {
   version: number;
   assetVersion: string;
   sourceArchive?: string;
+  archiveBytes?: number;
   scene: SceneId;
   title: string;
   subtitle: string;
@@ -45,6 +48,8 @@ export interface SequenceManifest {
   width: number;
   height: number;
   format: string;
+  globalStart?: number;
+  globalEnd?: number;
   logicalFrameCount: number;
   uniqueFrameCount: number;
   logicalBytes: number;
@@ -57,19 +62,19 @@ export interface SequenceManifest {
 export interface EngineConfig {
   /** Maximum backing buffer pixel count (default: 2,073,600 ~ 1920x1080). */
   maxBackingPixels: number;
-  /** Shared decoded image cache memory budget in bytes (default: 128 MiB). */
+  /** Shared decoded image cache memory budget in bytes for bounded fallback renderer (default: 128 MiB). */
   cacheBudgetBytes: number;
-  /** Maximum concurrent network fetches (default: 4). */
+  /** Maximum concurrent network fetches for bounded renderer (default: 4). */
   maxConcurrentFetches: number;
-  /** Maximum concurrent image decodes (default: 2). */
+  /** Maximum concurrent image decodes for bounded renderer (default: 2). */
   maxConcurrentDecodes: number;
-  /** Number of logical frames to prefetch ahead in playback direction. */
+  /** Number of logical frames to prefetch ahead in bounded mode. */
   windowAhead: number;
-  /** Number of recently passed logical frames to retain behind playhead. */
+  /** Number of recently passed logical frames to retain behind playhead in bounded mode. */
   windowBehind: number;
-  /** Immediate neighbor radius around requested frame regardless of direction. */
+  /** Immediate neighbor radius around requested frame in bounded mode. */
   immediateNeighbors: number;
-  /** Logical frame jump distance that triggers immediate queue pruning/re-anchoring. */
+  /** Logical frame jump distance in bounded mode. */
   jumpThreshold: number;
 }
 

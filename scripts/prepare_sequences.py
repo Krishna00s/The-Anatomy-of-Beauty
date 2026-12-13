@@ -2,12 +2,12 @@
 """
 Prepare deduplicated, versioned WebP frame sequences and manifests for The Anatomy of Beauty.
 
-Reads the optimized source ZIP archives in Docs/ without modifying them, extracts
-each scene to a temporary directory, validates WebP headers, dimensions, and
-sequential naming, performs exact byte-identical SHA-256 deduplication per
-scene, copies unique physical frames untouched to
-public/sequences/<scene>/<assetVersion>/frames/, and writes
-public/sequences/<scene>/manifest.json.
+Reads the final approved reconstructed ZIP archives from reconstructed_assets/ (or Docs/)
+without modifying them, validates WebP bitstreams, dimensions, archive CRC integrity,
+sequential naming, and combined archive size (< 35,000,000 bytes), performs exact
+byte-identical SHA-256 deduplication per scene, stages and verifies unique physical frames
+in public/sequences/<scene>/<assetVersion>/frames/, writes updated manifests, and removes
+obsolete versioned frame directories only after replacement validation succeeds.
 """
 
 from __future__ import annotations
@@ -32,10 +32,11 @@ class SceneSpec:
     subtitle: str
     archive_name: str
     archive_prefix: str
-    expected_frames: int
+    archive_frame_count: int
+    retained_frame_count: int
     fps: int
-    expected_width: int = 1920
-    expected_height: int = 1080
+    expected_width: int
+    expected_height: int
 
 
 SCENES: Tuple[SceneSpec, ...] = (
@@ -43,21 +44,29 @@ SCENES: Tuple[SceneSpec, ...] = (
         slug="aadhya",
         title="Aadhya",
         subtitle="Traditional Bridal Makeup",
-        archive_name="Aadhya_Optimized_1080p.zip",
-        archive_prefix="Aadhya",
-        expected_frames=400,
-        fps=20,
+        archive_name="Aadhya_Reconstructed_24fps_Optimized.zip",
+        archive_prefix="",
+        archive_frame_count=480,
+        retained_frame_count=456,
+        fps=24,
+        expected_width=1280,
+        expected_height=720,
     ),
     SceneSpec(
         slug="meera",
         title="Meera",
         subtitle="Contemporary Glamour",
-        archive_name="Meera_Optimized_1080p.zip",
-        archive_prefix="Meera",
-        expected_frames=200,
-        fps=20,
+        archive_name="Meera_Reconstructed_24fps_Optimized.zip",
+        archive_prefix="",
+        archive_frame_count=240,
+        retained_frame_count=240,
+        fps=24,
+        expected_width=1920,
+        expected_height=1080,
     ),
 )
+
+MAX_COMBINED_ARCHIVE_BYTES = 35_000_000
 
 FRAME_NAME_RE = re.compile(r"^frame_(\d{4})\.webp$")
 
@@ -99,10 +108,20 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
-    archive_path = project_root / "Docs" / spec.archive_name
-    if not archive_path.is_file():
-        raise FileNotFoundError(f"Missing source archive: {archive_path}")
+def resolve_archive_path(project_root: Path, archive_name: str) -> Path:
+    for folder in ("reconstructed_assets", "Docs"):
+        candidate = project_root / folder / archive_name
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(
+        f"Missing approved source archive {archive_name} in reconstructed_assets/ or Docs/"
+    )
+
+
+def prepare_scene(
+    project_root: Path, spec: SceneSpec, temp_root: Path, global_start: int
+) -> dict:
+    archive_path = resolve_archive_path(project_root, spec.archive_name)
 
     extract_dir = temp_root / spec.slug
     extract_dir.mkdir(parents=True, exist_ok=True)
@@ -113,13 +132,15 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
             raise ValueError(f"CRC check failed in {archive_path}: {corrupt_member}")
 
         members = [m for m in zf.infolist() if not m.is_dir()]
-        if len(members) != spec.expected_frames:
+        if len(members) != spec.archive_frame_count:
             raise ValueError(
-                f"{spec.slug}: expected {spec.expected_frames} frames, found {len(members)}"
+                f"{spec.slug}: expected {spec.archive_frame_count} archive frames, found {len(members)}"
             )
         zf.extractall(extract_dir)
 
-    scene_extract_dir = extract_dir / spec.archive_prefix
+    scene_extract_dir = (
+        extract_dir / spec.archive_prefix if spec.archive_prefix else extract_dir
+    )
     if not scene_extract_dir.is_dir():
         raise FileNotFoundError(
             f"Expected extracted directory {scene_extract_dir} not found"
@@ -128,13 +149,13 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
     extracted_files = sorted(
         p for p in scene_extract_dir.iterdir() if p.is_file()
     )
-    if len(extracted_files) != spec.expected_frames:
+    if len(extracted_files) != spec.archive_frame_count:
         raise ValueError(
-            f"{spec.slug}: expected {spec.expected_frames} files in {scene_extract_dir}, "
+            f"{spec.slug}: expected {spec.archive_frame_count} files in {scene_extract_dir}, "
             f"found {len(extracted_files)}"
         )
 
-    # Validate exact sequential naming 0001..N
+    # Validate exact sequential naming 0001..archive_frame_count across the full backup archive
     for expected_idx, file_path in enumerate(extracted_files, start=1):
         match = FRAME_NAME_RE.match(file_path.name)
         if not match or int(match.group(1)) != expected_idx:
@@ -143,9 +164,12 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
                 f"at position {expected_idx}"
             )
 
+    # Retain only approved frame range 0001..retained_frame_count inclusive
+    retained_files = extracted_files[: spec.retained_frame_count]
+
     out_scene_dir = project_root / "public" / "sequences" / spec.slug
-    if out_scene_dir.exists():
-        shutil.rmtree(out_scene_dir)
+    out_scene_dir.mkdir(parents=True, exist_ok=True)
+    previous_dirs = [p for p in out_scene_dir.iterdir() if p.is_dir()]
 
     # First pass over extracted files to compute deduplicated assets and deterministic version tag.
     staging_frames_dir = temp_root / f"{spec.slug}-staging"
@@ -158,7 +182,7 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
     total_unique_bytes = 0
     version_hasher = hashlib.sha256()
 
-    for logical_index, src_path in enumerate(extracted_files):
+    for logical_index, src_path in enumerate(retained_files):
         raw_bytes = src_path.read_bytes()
         file_size = len(raw_bytes)
         total_logical_bytes += file_size
@@ -207,23 +231,29 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
             }
         )
 
-    asset_version = f"opt1080p-v2-{version_hasher.hexdigest()[:8]}"
+    asset_version = f"recon24fps-v5-{version_hasher.hexdigest()[:8]}"
     out_frames_dir = out_scene_dir / asset_version / "frames"
+    if out_frames_dir.parent.exists():
+        shutil.rmtree(out_frames_dir.parent)
     out_frames_dir.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(staging_frames_dir), str(out_frames_dir))
 
     manifest = {
-        "version": 2,
+        "version": 5,
         "assetVersion": asset_version,
         "sourceArchive": spec.archive_name,
+        "sourceArchiveFrameCount": spec.archive_frame_count,
+        "archiveBytes": archive_path.stat().st_size,
         "scene": spec.slug,
         "title": spec.title,
         "subtitle": spec.subtitle,
         "fps": spec.fps,
-        "durationSeconds": round(spec.expected_frames / spec.fps, 4),
+        "durationSeconds": round(len(logical_frames) / spec.fps, 4),
         "width": spec.expected_width,
         "height": spec.expected_height,
         "format": "webp",
+        "globalStart": global_start,
+        "globalEnd": global_start + len(logical_frames) - 1,
         "logicalFrameCount": len(logical_frames),
         "uniqueFrameCount": len(unique_assets),
         "logicalBytes": total_logical_bytes,
@@ -236,9 +266,23 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
     manifest_path = out_scene_dir / "manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
+    # Verify manifest and all referenced physical frames exist before removing obsolete directories.
+    for frame in logical_frames:
+        frame_file = out_frames_dir / frame["file"]
+        if not frame_file.is_file():
+            raise RuntimeError(f"Missing verified frame file {frame_file}")
+
+    for old_dir in previous_dirs:
+        if old_dir.name != asset_version and old_dir.exists():
+            shutil.rmtree(old_dir)
+
     return {
         "scene": spec.slug,
+        "archivePath": str(archive_path.relative_to(project_root)),
+        "archiveBytes": archive_path.stat().st_size,
         "assetVersion": asset_version,
+        "globalStart": global_start,
+        "globalEnd": global_start + len(logical_frames) - 1,
         "logicalFrameCount": manifest["logicalFrameCount"],
         "uniqueFrameCount": manifest["uniqueFrameCount"],
         "logicalBytes": total_logical_bytes,
@@ -249,15 +293,35 @@ def prepare_scene(project_root: Path, spec: SceneSpec, temp_root: Path) -> dict:
 
 def main() -> int:
     project_root = Path(__file__).resolve().parent.parent
+    combined_archive_bytes = sum(
+        resolve_archive_path(project_root, spec.archive_name).stat().st_size
+        for spec in SCENES
+    )
+    if combined_archive_bytes >= MAX_COMBINED_ARCHIVE_BYTES:
+        raise ValueError(
+            f"Combined archive size {combined_archive_bytes} exceeds {MAX_COMBINED_ARCHIVE_BYTES} bytes"
+        )
+
     results = []
+    global_cursor = 0
 
     with tempfile.TemporaryDirectory(prefix="art-of-makeup-prep-") as tmp:
         temp_root = Path(tmp)
         for spec in SCENES:
-            summary = prepare_scene(project_root, spec, temp_root)
+            summary = prepare_scene(project_root, spec, temp_root, global_cursor)
+            global_cursor += spec.retained_frame_count
             results.append(summary)
 
-    print(json.dumps({"status": "ok", "scenes": results}, indent=2))
+    print(
+        json.dumps(
+            {
+                "status": "ok",
+                "combinedArchiveBytes": combined_archive_bytes,
+                "scenes": results,
+            },
+            indent=2,
+        )
+    )
     return 0
 
 

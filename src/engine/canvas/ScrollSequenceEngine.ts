@@ -48,8 +48,8 @@ function buildAssetLogicalLookup(
 }
 
 /**
- * Native scroll-driven persistent Canvas 2D renderer spanning both Aadhya (0-399)
- * and Meera (400-599) as one continuous logical timeline.
+ * Native scroll-driven persistent Canvas 2D renderer spanning both Aadhya
+ * and Meera as one continuous logical timeline driven by `segmentsConfig`.
  */
 export class ScrollSequenceEngine {
   private readonly canvas: HTMLCanvasElement;
@@ -89,6 +89,9 @@ export class ScrollSequenceEngine {
 
   private pendingConvergenceStartAt: number | null = null;
   private lastConvergenceMs: number | null = null;
+  private readonly mountStartAt = performance.now();
+  private initialVisibilityMs: number | null = null;
+  private freezeStartAt: number | null = null;
 
   private lastScheduledGlobalFrame = -1;
   private lastScheduledDirection: PlaybackDirection = 1;
@@ -203,13 +206,31 @@ export class ScrollSequenceEngine {
         ? this.requestedGlobalFrame - this.displayedGlobalFrame
         : null;
 
+    if (this.freezeStartAt !== null) {
+      this.telemetry.recordFreezeDuration(now - this.freezeStartAt);
+    }
+
+    const aadhyaLoaded = this.cache.getSceneEntries("aadhya").length;
+    const meeraLoaded = this.cache.getSceneEntries("meera").length;
+    const aadhyaTotal =
+      this.manifests.get("aadhya")?.logicalFrameCount ??
+      this.segmentsConfig.find((s) => s.sceneId === "aadhya")?.frameCount ??
+      0;
+    const meeraTotal =
+      this.manifests.get("meera")?.logicalFrameCount ??
+      this.segmentsConfig.find((s) => s.sceneId === "meera")?.frameCount ??
+      0;
+
     return {
+      activeRenderer: "bounded",
       scrollProgress: this.scrollProgress,
       scrollY: this.scrollY,
       maxScrollY: this.maxScrollY,
       activeScene: this.activeSceneId,
       displayedScene: this.displayedSceneId,
       totalGlobalFrames: TOTAL_GLOBAL_FRAMES,
+      targetFrameFloat: this.requestedGlobalFrame,
+      interpolatedFrameFloat: this.requestedGlobalFrame,
       requestedGlobalFrame: this.requestedGlobalFrame,
       displayedGlobalFrame: this.displayedGlobalFrame,
       requestedLocalFrame: this.requestedLocalFrame,
@@ -224,17 +245,34 @@ export class ScrollSequenceEngine {
         this.displayedGlobalFrame === this.requestedGlobalFrame,
       browserFps: this.telemetry.getBrowserFps(now),
       presentedFps: this.telemetry.getPresentedFps(now),
+      loadedAadhyaCount: aadhyaLoaded,
+      loadedMeeraCount: meeraLoaded,
+      aadhyaTotalFrames: aadhyaTotal,
+      meeraTotalFrames: meeraTotal,
       cachedBitmapCount: this.cache.count,
       estimatedMemoryBytes: this.cache.usedBytes,
       pendingDecodeMemoryBytes: this.cache.pendingDecodeBytes,
       cacheBudgetBytes: this.cache.maxBytes,
+      transferredFrameBytes: this.telemetry.getTransferredBytes(),
       activeFetches: this.scheduler.activeFetchCount,
       queuedFetches: this.scheduler.queuedFetchCount,
       activeDecodes: this.scheduler.activeDecodeCount,
       queuedDecodes: this.scheduler.queuedDecodeCount,
+      failedRequests: this.telemetry.getFailedRequests(),
+      cancelledRequests: this.telemetry.getCancelledRequests(),
+      duplicatePrevented: this.telemetry.getDuplicatePrevented(),
+      exactPresentations: this.telemetry.getExactPresentations(),
+      fallbackPresentations: this.telemetry.getFallbackPresentations(),
+      avgDrawMs: this.telemetry.getAverageDrawMs(),
+      lastDrawMs: this.telemetry.getLastDrawMs(),
+      longestFreezeMs: this.telemetry.getLongestFreezeMs(),
+      initialVisibilityMs: this.initialVisibilityMs,
+      initialReadyMs: this.initialVisibilityMs,
+      initialBufferProgress: this.initialVisibilityMs !== null ? 100 : 0,
+      isInitialReady: this.initialVisibilityMs !== null,
+      isDataConstrained: false,
       avgFetchMs: this.telemetry.getAverageFetchMs(),
       avgDecodeMs: this.telemetry.getAverageDecodeMs(),
-      failedRequests: this.telemetry.getFailedRequests(),
       backingWidth: this.backingWidth,
       backingHeight: this.backingHeight,
       manifestsReady: this.manifestsReady,
@@ -332,13 +370,19 @@ export class ScrollSequenceEngine {
     this.requestedGlobalFrame = resolved.globalFrame;
     this.requestedLocalFrame = resolved.localFrame;
 
-    if (frameChanged) {
-      this.needsRedraw = true;
-      if (this.displayedGlobalFrame !== this.requestedGlobalFrame) {
-        this.pendingConvergenceStartAt =
-          this.lastScrollChangeAt > 0 ? this.lastScrollChangeAt : now;
+      if (frameChanged) {
+        this.needsRedraw = true;
+        if (this.displayedGlobalFrame !== this.requestedGlobalFrame) {
+          this.pendingConvergenceStartAt =
+            this.lastScrollChangeAt > 0 ? this.lastScrollChangeAt : now;
+          if (
+            this.displayedGlobalFrame === null ||
+            Math.abs(this.requestedGlobalFrame - this.displayedGlobalFrame) > 2
+          ) {
+            this.freezeStartAt = this.freezeStartAt ?? now;
+          }
+        }
       }
-    }
 
     if (
       this.manifestsReady &&
@@ -413,7 +457,15 @@ export class ScrollSequenceEngine {
       );
 
       if (!isSamePhysicalAsset) {
-        this.telemetry.recordUniquePresentation(now);
+        this.telemetry.recordUniquePresentation(now, false);
+      }
+
+      if (this.initialVisibilityMs === null) {
+        this.initialVisibilityMs = Math.max(0, now - this.mountStartAt);
+      }
+      if (this.freezeStartAt !== null) {
+        this.telemetry.recordFreezeDuration(now - this.freezeStartAt);
+        this.freezeStartAt = null;
       }
 
       this.updateDisplayedTracking(
@@ -452,7 +504,17 @@ export class ScrollSequenceEngine {
           nearest.entry.height,
           manifest.scene
         );
-        this.telemetry.recordUniquePresentation(now);
+        this.telemetry.recordUniquePresentation(now, true);
+        if (this.initialVisibilityMs === null) {
+          this.initialVisibilityMs = Math.max(0, now - this.mountStartAt);
+        }
+        if (
+          this.freezeStartAt !== null &&
+          Math.abs(candidateGlobal - this.requestedGlobalFrame) <= 2
+        ) {
+          this.telemetry.recordFreezeDuration(now - this.freezeStartAt);
+          this.freezeStartAt = null;
+        }
         this.updateDisplayedTracking(
           manifest.scene,
           candidateGlobal,
@@ -518,12 +580,18 @@ export class ScrollSequenceEngine {
     assetIndex: number,
     assetKey: string
   ): void {
+    const frameMoved = this.displayedAssetKey !== assetKey;
     this.displayedSceneId = sceneId;
     this.displayedGlobalFrame = globalFrame;
     this.displayedLocalFrame = localFrame;
     this.displayedAssetIndex = assetIndex;
     this.displayedAssetKey = assetKey;
     this.scheduler.setDisplayedKey(assetKey);
+    if (frameMoved && this.freezeStartAt !== null) {
+      const now = performance.now();
+      this.telemetry.recordFreezeDuration(now - this.freezeStartAt);
+      this.freezeStartAt = now;
+    }
   }
 
   private completeConvergenceIfReady(now: number): void {
@@ -631,6 +699,7 @@ export class ScrollSequenceEngine {
 
     this.ctx.imageSmoothingEnabled = true;
     this.ctx.imageSmoothingQuality = "high";
+    const drawStart = performance.now();
     this.ctx.drawImage(
       resource,
       sx,
@@ -642,6 +711,7 @@ export class ScrollSequenceEngine {
       this.backingWidth,
       this.backingHeight
     );
+    this.telemetry.recordDrawDuration(performance.now() - drawStart);
   }
 
   dispose(): void {

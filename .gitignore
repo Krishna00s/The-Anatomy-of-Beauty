@@ -41,9 +41,12 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# source archives (kept locally in Docs, excluded from Git)
+# source archives and master video backups (kept locally, excluded from Git)
 Docs/*.zip
 Docs/**/*.zip
+Docs/*.mp4
+Docs/**/*.mp4
+/reconstructed_assets/
 
 # temporary asset extraction directories
 /tmp/

@@ -346,6 +346,7 @@ export class FrameLoaderScheduler {
       }
 
       if (this.inFlightFetches.has(task.key)) {
+        this.telemetry.recordDuplicatePrevented();
         continue;
       }
 
@@ -427,6 +428,7 @@ export class FrameLoaderScheduler {
       }
 
       this.telemetry.recordFetchDuration(performance.now() - startedAt);
+      this.telemetry.recordTransferredBytes(blob.size);
       this.failedCooldownUntil.delete(task.key);
 
       // Drop stale fetch results if the asset fell out of the active window.
@@ -447,6 +449,9 @@ export class FrameLoaderScheduler {
         controller.signal.aborted ||
         (error instanceof DOMException && error.name === "AbortError")
       ) {
+        if (!this.disposed) {
+          this.telemetry.recordCancelledRequest();
+        }
         return;
       }
 

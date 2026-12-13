@@ -1,15 +1,15 @@
 # The Anatomy of Beauty
 
-A cinematic makeup artist portfolio and interactive showcase centered around high-resolution, native scroll-driven Canvas 2D WebP image sequences.
+A cinematic makeup artist portfolio and interactive showcase centered around scroll-driven Canvas 2D WebP image sequences.
 
 ## Campaigns & Sequence Assets
 
-| Campaign | Theme | Frames | Unique WebP Assets | Resolution | Scroll Span | Global Range |
+| Campaign | Theme | Frames | Resolution | Native FPS | Scroll Span | Global Range |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Aadhya** | Traditional Bridal Makeup | 400 | 400 | 1920 × 1080 | 600vh | 0–399 |
-| **Meera** | Contemporary Glamour | 200 | 200 | 1920 × 1080 | 300vh | 400–599 |
+| **Aadhya** | Traditional Bridal Makeup | 456 | 1280 × 720 | 24 FPS | 570vh | 0–455 |
+| **Meera** | Contemporary Glamour | 240 | 1920 × 1080 | 24 FPS | 300vh | 456–695 |
 
-Original optimized source ZIP archives (`Aadhya_Optimized_1080p.zip` and `Meera_Optimized_1080p.zip`) are kept locally under `Docs/` (excluded from Git tracking). Production sequences and versioned manifests are generated into `public/sequences/` using exact byte-identical SHA-256 verification without recompression or visual alteration:
+Approved reconstructed source ZIP archives (`Aadhya_Reconstructed_24fps_Optimized.zip` with 480 full frames retained 0001–0456, and `Meera_Reconstructed_24fps_Optimized.zip` with 240 frames) are kept locally outside Git tracking. Versioned `recon24fps-v5` production sequences (`696` total frames) and manifests are generated into `public/sequences/` without recompression or resizing:
 
 ```bash
 npm run assets:prepare
@@ -18,15 +18,15 @@ npm run assets:prepare
 ## Technical Architecture
 
 - **Framework:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4
-- **Native Scroll Canvas Engine (`src/engine/`):**
-  - `canvas/ScrollSequenceEngine.ts` — Single persistent opaque Canvas 2D (`{ alpha: false }`) driven by passive native scroll events, `ResizeObserver`, and `requestAnimationFrame`.
-  - `timeline/scrollTimeline.ts` — Continuous 600-frame scroll mapping across Aadhya (600vh) and Meera (300vh) preserving the 2:1 campaign ratio.
-  - `timeline/scenes.ts` — Versioned manifest loader (`opt1080p-v2`) and content-hashed frame URL resolution preventing stale HQ cache hits.
-  - `composition/coverComposition.ts` — Aspect-preserving DPR backing buffer sizing (capped at 2,073,600 pixels / `1920 × 1080`) and configurable focal-point cover cropping.
-  - `cache/DecodedFrameCache.ts` — Shared 128 MiB RGBA memory-bounded cache (`width × height × 4`) across scenes, accounting for pending decodes and calling `ImageBitmap.close()` on eviction and unmount.
-  - `loader/FrameLoaderScheduler.ts` — Manifest-driven directional window loader separating network fetching (4 concurrent, `AbortController`-cancellable) from bitmap decoding (2 concurrent, `createImageBitmap` with `HTMLImageElement.decode()` fallback) and cross-scene boundary lookahead.
-  - `telemetry/TelemetryTracker.ts` — Rolling 1 s tracking of browser rAF cadence vs. unique physical image presentation rate and fetch/decode durations (`D` key diagnostics overlay).
-- **Asset Pipeline (`scripts/prepare_sequences.py`):** Python stdlib pipeline validating ZIP CRCs, WebP headers, dimensions, and sequential naming while producing content-versioned assets and `manifest.json` per scene.
+- **Portfolio-Inspired Default Renderer (`src/engine/canvas/PortfolioSequenceEngine.ts`):**
+  - Lenis smooth wheel scrolling (`duration: 1.2`, exponential easing, respects `prefers-reduced-motion`) coordinated in one `requestAnimationFrame` loop.
+  - Separate floating-point target, time-normalized interpolated current (`0.1` @ 60 Hz reference), rounded requested, and displayed frame tracking.
+  - 28-frame initial buffer with minimal buffering overlay, distributed cross-scene coverage anchors, and 6-concurrent `HTMLImageElement` background loading (`60 ms` scheduler + immediate slot refill).
+  - Mobile memory (`260`-frame cap, `96` on save-data) and throughput-adaptive background safeguards.
+- **Reversible Bounded Rollback Renderer (`src/engine/canvas/ScrollSequenceEngine.ts`, `?engine=bounded`):**
+  - Retains the previous `createImageBitmap` + 128 MiB bounded cache architecture (`DecodedFrameCache`, `FrameLoaderScheduler`) consuming the exact same manifests.
+- **Shared Modules:** `coverComposition.ts` (2,073,600 px backing-buffer cap + scene-calibrated focal points), `scrollTimeline.ts`, `scenes.ts` (`recon24fps-v5` manifest validation), and `TelemetryTracker.ts` (`D`-key diagnostics overlay).
+- **HTTP Caching (`next.config.ts`):** Serves versioned `/sequences/:scene/:version/frames/:file*` assets with `Cache-Control: public, max-age=31536000, immutable` while keeping `manifest.json` revalidated (`public, max-age=0, must-revalidate`).
 
 ## Development Scripts
 

@@ -1,4 +1,4 @@
-import type { PlaybackDirection, SceneId } from "./types";
+import type { PlaybackDirection, RendererMode, SceneId } from "./types";
 
 export interface ScrollSegmentConfig {
   sceneId: SceneId;
@@ -9,12 +9,13 @@ export interface ScrollSegmentConfig {
 }
 
 /**
- * Configurable continuous scroll timeline preserving the 2:1 duration ratio
- * between Aadhya (400 frames) and Meera (200 frames).
+ * Configurable continuous scroll timeline preserving identical 1.25 vh/frame
+ * animation pacing across Aadhya (456 retained frames -> 570 vh) and Meera
+ * (240 native frames -> 300 vh).
  */
 export const SCROLL_TIMELINE_SEGMENTS: readonly ScrollSegmentConfig[] = [
-  { sceneId: "aadhya", scrollVh: 600, globalStart: 0, frameCount: 400 },
-  { sceneId: "meera", scrollVh: 300, globalStart: 400, frameCount: 200 },
+  { sceneId: "aadhya", scrollVh: 570, globalStart: 0, frameCount: 456 },
+  { sceneId: "meera", scrollVh: 300, globalStart: 456, frameCount: 240 },
 ];
 
 export const TOTAL_SCROLL_VH = SCROLL_TIMELINE_SEGMENTS.reduce(
@@ -29,6 +30,7 @@ export const TOTAL_GLOBAL_FRAMES = SCROLL_TIMELINE_SEGMENTS.reduce(
 
 export interface ResolvedScrollTarget {
   scrollProgress: number;
+  targetFrameFloat: number;
   globalFrame: number;
   sceneId: SceneId;
   localFrame: number;
@@ -53,12 +55,18 @@ export function resolveScrollTarget(
     if (clamped < endNorm || isLast) {
       const span = Math.max(1e-6, endNorm - startNorm);
       const localProgress = Math.min(1, Math.max(0, (clamped - startNorm) / span));
+      const floatRange = isLast ? seg.frameCount - 1 : seg.frameCount;
+      const targetFrameFloat = Math.min(
+        seg.globalStart + seg.frameCount - 1,
+        seg.globalStart + localProgress * floatRange
+      );
       const localFrame = Math.min(
         seg.frameCount - 1,
         Math.floor(localProgress * seg.frameCount)
       );
       return {
         scrollProgress: clamped,
+        targetFrameFloat,
         globalFrame: seg.globalStart + localFrame,
         sceneId: seg.sceneId,
         localFrame,
@@ -70,6 +78,7 @@ export function resolveScrollTarget(
   const fallback = segments[0];
   return {
     scrollProgress: 0,
+    targetFrameFloat: 0,
     globalFrame: 0,
     sceneId: fallback.sceneId,
     localFrame: 0,
@@ -78,37 +87,55 @@ export function resolveScrollTarget(
 }
 
 export interface ScrollDiagnosticsSnapshot {
+  activeRenderer: RendererMode;
   scrollProgress: number;
   scrollY: number;
   maxScrollY: number;
   activeScene: SceneId;
   displayedScene: SceneId | null;
   totalGlobalFrames: number;
+  targetFrameFloat: number;
+  interpolatedFrameFloat: number;
   requestedGlobalFrame: number;
   displayedGlobalFrame: number | null;
   requestedLocalFrame: number;
   displayedLocalFrame: number | null;
   physicalAssetIndex: number | null;
   frameDelta: number | null;
-  /** Signed movement direction: 1 (down), -1 (up), 0 (idle). */
   scrollDirection: PlaybackDirection | 0;
-  /** Last non-zero scroll orientation used for directional lookahead. */
   schedulerDirection: PlaybackDirection;
   lastConvergenceMs: number | null;
   isConverged: boolean;
   browserFps: number;
   presentedFps: number;
+  loadedAadhyaCount: number;
+  loadedMeeraCount: number;
+  aadhyaTotalFrames: number;
+  meeraTotalFrames: number;
   cachedBitmapCount: number;
   estimatedMemoryBytes: number;
   pendingDecodeMemoryBytes: number;
   cacheBudgetBytes: number;
+  transferredFrameBytes: number;
   activeFetches: number;
   queuedFetches: number;
   activeDecodes: number;
   queuedDecodes: number;
+  failedRequests: number;
+  cancelledRequests: number;
+  duplicatePrevented: number;
+  exactPresentations: number;
+  fallbackPresentations: number;
+  avgDrawMs: number;
+  lastDrawMs: number;
+  longestFreezeMs: number;
+  initialVisibilityMs: number | null;
+  initialReadyMs: number | null;
+  initialBufferProgress: number;
+  isInitialReady: boolean;
+  isDataConstrained: boolean;
   avgFetchMs: number;
   avgDecodeMs: number;
-  failedRequests: number;
   backingWidth: number;
   backingHeight: number;
   manifestsReady: boolean;

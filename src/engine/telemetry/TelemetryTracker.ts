@@ -1,59 +1,100 @@
+class RollingDurationWindow {
+  private readonly samples: number[] = [];
+  private sumMs = 0;
+  private lastMs = 0;
+
+  constructor(private readonly maxSamples = 60) {}
+
+  record(durationMs: number): void {
+    const safe = Math.max(0, durationMs);
+    this.lastMs = safe;
+    this.samples.push(safe);
+    this.sumMs += safe;
+    if (this.samples.length > this.maxSamples) {
+      const removed = this.samples.shift() ?? 0;
+      this.sumMs = Math.max(0, this.sumMs - removed);
+    }
+  }
+
+  get average(): number {
+    return this.samples.length === 0 ? 0 : this.sumMs / this.samples.length;
+  }
+
+  get last(): number {
+    return this.lastMs;
+  }
+}
+
 /**
- * Lightweight rolling-window performance telemetry for the Canvas renderer.
- * Tracks browser rAF cadence separately from actual unique physical image
- * presentation cadence.
+ * Lightweight rolling-window performance telemetry for Canvas sequence renderers.
+ * Tracks browser rAF cadence separately from unique physical image presentations.
  */
 export class TelemetryTracker {
   private readonly rafTimestamps: number[] = [];
   private readonly presentedTimestamps: number[] = [];
-  private fetchDurationSumMs = 0;
-  private fetchSampleCount = 0;
-  private decodeDurationSumMs = 0;
-  private decodeSampleCount = 0;
+  private readonly fetchWindow = new RollingDurationWindow(60);
+  private readonly decodeWindow = new RollingDurationWindow(60);
+  private readonly drawWindow = new RollingDurationWindow(60);
+
   private failedRequestsCount = 0;
+  private cancelledRequestsCount = 0;
+  private duplicatePreventedCount = 0;
+  private exactPresentationsCount = 0;
+  private fallbackPresentationsCount = 0;
+  private transferredBytesTotal = 0;
+  private longestFreezeDurationMs = 0;
 
   private readonly windowMs = 1000;
-  private readonly maxDurationSamples = 60;
-  private readonly recentFetchMs: number[] = [];
-  private readonly recentDecodeMs: number[] = [];
 
   recordRafTick(now: number): void {
     this.rafTimestamps.push(now);
     this.pruneTimestamps(this.rafTimestamps, now);
   }
 
-  recordUniquePresentation(now: number): void {
+  recordUniquePresentation(now: number, isFallback = false): void {
     this.presentedTimestamps.push(now);
     this.pruneTimestamps(this.presentedTimestamps, now);
-  }
-
-  recordFetchDuration(durationMs: number): void {
-    this.recentFetchMs.push(durationMs);
-    this.fetchDurationSumMs += durationMs;
-    this.fetchSampleCount += 1;
-    if (this.recentFetchMs.length > this.maxDurationSamples) {
-      const removed = this.recentFetchMs.shift() ?? 0;
-      this.fetchDurationSumMs = Math.max(0, this.fetchDurationSumMs - removed);
-      this.fetchSampleCount = this.recentFetchMs.length;
+    if (isFallback) {
+      this.fallbackPresentationsCount += 1;
+    } else {
+      this.exactPresentationsCount += 1;
     }
   }
 
+  recordFetchDuration(durationMs: number): void {
+    this.fetchWindow.record(durationMs);
+  }
+
   recordDecodeDuration(durationMs: number): void {
-    this.recentDecodeMs.push(durationMs);
-    this.decodeDurationSumMs += durationMs;
-    this.decodeSampleCount += 1;
-    if (this.recentDecodeMs.length > this.maxDurationSamples) {
-      const removed = this.recentDecodeMs.shift() ?? 0;
-      this.decodeDurationSumMs = Math.max(
-        0,
-        this.decodeDurationSumMs - removed
-      );
-      this.decodeSampleCount = this.recentDecodeMs.length;
+    this.decodeWindow.record(durationMs);
+  }
+
+  recordDrawDuration(durationMs: number): void {
+    this.drawWindow.record(durationMs);
+  }
+
+  recordTransferredBytes(bytes: number): void {
+    if (bytes > 0) {
+      this.transferredBytesTotal += bytes;
     }
   }
 
   recordFailedRequest(): void {
     this.failedRequestsCount += 1;
+  }
+
+  recordCancelledRequest(): void {
+    this.cancelledRequestsCount += 1;
+  }
+
+  recordDuplicatePrevented(): void {
+    this.duplicatePreventedCount += 1;
+  }
+
+  recordFreezeDuration(durationMs: number): void {
+    if (durationMs > this.longestFreezeDurationMs) {
+      this.longestFreezeDurationMs = durationMs;
+    }
   }
 
   getBrowserFps(now: number): number {
@@ -67,22 +108,47 @@ export class TelemetryTracker {
   }
 
   getAverageFetchMs(): number {
-    if (this.fetchSampleCount === 0) return 0;
-    return this.fetchDurationSumMs / this.fetchSampleCount;
+    return this.fetchWindow.average;
   }
 
   getAverageDecodeMs(): number {
-    if (this.decodeSampleCount === 0) return 0;
-    return this.decodeDurationSumMs / this.decodeSampleCount;
+    return this.decodeWindow.average;
+  }
+
+  getAverageDrawMs(): number {
+    return this.drawWindow.average;
+  }
+
+  getLastDrawMs(): number {
+    return this.drawWindow.last;
   }
 
   getFailedRequests(): number {
     return this.failedRequestsCount;
   }
 
-  resetRates(): void {
-    this.rafTimestamps.length = 0;
-    this.presentedTimestamps.length = 0;
+  getCancelledRequests(): number {
+    return this.cancelledRequestsCount;
+  }
+
+  getDuplicatePrevented(): number {
+    return this.duplicatePreventedCount;
+  }
+
+  getExactPresentations(): number {
+    return this.exactPresentationsCount;
+  }
+
+  getFallbackPresentations(): number {
+    return this.fallbackPresentationsCount;
+  }
+
+  getTransferredBytes(): number {
+    return this.transferredBytesTotal;
+  }
+
+  getLongestFreezeMs(): number {
+    return this.longestFreezeDurationMs;
   }
 
   private pruneTimestamps(list: number[], now: number): void {
@@ -100,7 +166,6 @@ export class TelemetryTracker {
     if (spanMs <= 0) {
       return timestamps.length;
     }
-    // Scale to 1 second if window isn't full yet, capped reasonably once warm.
     if (spanMs < 250) {
       return timestamps.length;
     }

@@ -1,6 +1,6 @@
 import type { SceneConfig, SceneId, SequenceManifest } from "./types";
 
-const MANIFEST_VERSION_QUERY = "opt1080p-v2";
+const MANIFEST_VERSION_QUERY = "recon24fps-v5";
 
 export const SCENE_CONFIGS: Record<SceneId, SceneConfig> = {
   aadhya: {
@@ -8,15 +8,16 @@ export const SCENE_CONFIGS: Record<SceneId, SceneConfig> = {
     title: "Aadhya",
     subtitle: "Traditional Bridal Makeup",
     manifestUrl: `/sequences/aadhya/manifest.json?v=${MANIFEST_VERSION_QUERY}`,
-    // Bias vertical focal point slightly upper-center for portrait framing on tall viewports.
-    focalPoint: { x: 0.5, y: 0.35 },
+    // Subject sits in the right third (x ~0.55..0.82) across bridal poses.
+    focalPoint: { x: 0.74, y: 0.3 },
   },
   meera: {
     id: "meera",
     title: "Meera",
     subtitle: "Contemporary Glamour",
     manifestUrl: `/sequences/meera/manifest.json?v=${MANIFEST_VERSION_QUERY}`,
-    focalPoint: { x: 0.5, y: 0.35 },
+    // Subject sits in the right third (x ~0.58..0.86) from turn-back to close-up.
+    focalPoint: { x: 0.8, y: 0.3 },
   },
 };
 
@@ -44,9 +45,9 @@ export async function loadSceneManifest(
         }
         const manifest = (await response.json()) as SequenceManifest;
         if (
-          manifest.version < 2 ||
+          manifest.version < 5 ||
           typeof manifest.assetVersion !== "string" ||
-          !manifest.assetVersion.startsWith("opt1080p-v2-")
+          !manifest.assetVersion.startsWith("recon24fps-v5-")
         ) {
           throw new Error(
             `Stale or unversioned manifest received for "${sceneId}"`
