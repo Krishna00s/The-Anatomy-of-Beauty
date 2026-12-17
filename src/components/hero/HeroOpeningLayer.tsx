@@ -48,16 +48,6 @@ export const HERO_STILLS: readonly HeroStillSpec[] = [
     desktopMaskEndPct: 99,
   },
   {
-    id: "ivory-floral",
-    styleLabel: "Soft glam",
-    src: "/images/hero/ivory-floral.webp",
-    alt: "Soft glam makeup look with luminous coral blush and ivory floral saree",
-    desktopObjectPos: "50% 6%",
-    mobileObjectPos: "22% 4%",
-    desktopMaskStartPct: 76,
-    desktopMaskEndPct: 99,
-  },
-  {
     id: "black-berry",
     styleLabel: "Reception makeup",
     src: "/images/hero/black-berry.webp",
@@ -81,6 +71,22 @@ export interface HeroOpeningLayerProps {
 const ROTATION_INTERVAL_MS = 4600;
 const TRANSITION_DURATION_MS = 950;
 
+const DESK_SVG_WIDTH = 1800;
+const DESK_SVG_HEIGHT = 420;
+const MOB_SVG_WIDTH = 900;
+const MOB_SVG_HEIGHT = 220;
+
+const PRIYANKA_LETTERS = [
+  { ch: "P", deskX: 168, mobX: 84, enterX: -30, enterY: 22, enterScale: 1.07, mobEnterX: -14, mobEnterY: 10 },
+  { ch: "R", deskX: 380, mobX: 190, enterX: -18, enterY: -22, enterScale: 1.06, mobEnterX: -8, mobEnterY: -12 },
+  { ch: "I", deskX: 554, mobX: 277, enterX: -8, enterY: 20, enterScale: 1.06, mobEnterX: -4, mobEnterY: 10 },
+  { ch: "Y", deskX: 723, mobX: 362, enterX: -2, enterY: -22, enterScale: 1.05, mobEnterX: -1, mobEnterY: -12 },
+  { ch: "A", deskX: 942, mobX: 471, enterX: 6, enterY: 22, enterScale: 1.05, mobEnterX: 3, mobEnterY: 10 },
+  { ch: "N", deskX: 1172, mobX: 586, enterX: 14, enterY: -20, enterScale: 1.06, mobEnterX: 6, mobEnterY: -10 },
+  { ch: "K", deskX: 1405, mobX: 702, enterX: 22, enterY: 22, enterScale: 1.06, mobEnterX: 10, mobEnterY: 10 },
+  { ch: "A", deskX: 1632, mobX: 816, enterX: 30, enterY: -22, enterScale: 1.07, mobEnterX: 14, mobEnterY: -12 },
+] as const;
+
 function clamp01(value: number): number {
   return value <= 0 ? 0 : value >= 1 ? 1 : value;
 }
@@ -103,7 +109,7 @@ export function HeroOpeningLayer({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const veilRef = useRef<HTMLDivElement | null>(null);
   const portraitScrollRef = useRef<HTMLDivElement | null>(null);
-  const nehaScrollRef = useRef<HTMLDivElement | null>(null);
+  const heroTitleScrollRef = useRef<HTMLDivElement | null>(null);
   const metaDesktopScrollRef = useRef<HTMLDivElement | null>(null);
   const metaMobileScrollRef = useRef<HTMLDivElement | null>(null);
   const leftLabelScrollRef = useRef<HTMLDivElement | null>(null);
@@ -114,21 +120,21 @@ export function HeroOpeningLayer({
   // Pointer-parallax intermediate wrappers (desktop fine-pointer only in settled State A)
   const portraitParallaxRef = useRef<HTMLDivElement | null>(null);
   const desktopSvgRef = useRef<SVGSVGElement | null>(null);
-  const deskNProxyRef = useRef<SVGGElement | null>(null);
-  const deskEProxyRef = useRef<SVGGElement | null>(null);
-  const deskHProxyRef = useRef<SVGGElement | null>(null);
-  const deskAProxyRef = useRef<SVGGElement | null>(null);
+  const deskLetterProxyRefs = useRef<(SVGGElement | null)[]>([]);
+  const letterFillRefs = useRef<(SVGTextElement | null)[]>([]);
+  const fillStopRefs = useRef<
+    {
+      s1: SVGStopElement | null;
+      s2: SVGStopElement | null;
+      s3: SVGStopElement | null;
+      s4: SVGStopElement | null;
+    }[]
+  >([]);
 
   // Inner GSAP choreographed entrance refs
   const portraitEntranceRef = useRef<HTMLDivElement | null>(null);
-  const deskNRef = useRef<SVGTextElement | null>(null);
-  const deskERef = useRef<SVGTextElement | null>(null);
-  const deskHRef = useRef<SVGTextElement | null>(null);
-  const deskARef = useRef<SVGTextElement | null>(null);
-  const mobNRef = useRef<SVGTextElement | null>(null);
-  const mobERef = useRef<SVGTextElement | null>(null);
-  const mobHRef = useRef<SVGTextElement | null>(null);
-  const mobARef = useRef<SVGTextElement | null>(null);
+  const deskLetterRefs = useRef<(SVGTextElement | null)[]>([]);
+  const mobLetterRefs = useRef<(SVGTextElement | null)[]>([]);
   const sigClipDeskRef = useRef<HTMLDivElement | null>(null);
   const sigLineDeskRef = useRef<HTMLDivElement | null>(null);
   const locDeskRef = useRef<HTMLParagraphElement | null>(null);
@@ -145,14 +151,26 @@ export function HeroOpeningLayer({
   const pointerTargetRef = useRef({ nx: 0, ny: 0 });
   const pointerCurrentRef = useRef({ nx: 0, ny: 0 });
   const pointerCoordsRef = useRef({ x: 0, y: 0, active: false });
+  const wordWaveRef = useRef({ hovered: false, progress: 0, anchorIdx: 0 });
   const letterGeometryRef = useRef<{
     scaleX: number;
     scaleY: number;
     haloRadius: number;
-    centers: { cx: number; cy: number }[];
+    wordBounds: { left: number; right: number; top: number; bottom: number };
+    centers: {
+      cx: number;
+      cy: number;
+      left: number;
+      right: number;
+      top: number;
+      bottom: number;
+    }[];
   } | null>(null);
   const letterStatesRef = useRef(
-    Array.from({ length: 4 }, () => ({ x: 0, y: 0, scale: 1, rot: 0 }))
+    PRIYANKA_LETTERS.map(() => ({ x: 0, y: 0, scale: 1, rot: 0 }))
+  );
+  const letterFillProgressRef = useRef<number[]>(
+    PRIYANKA_LETTERS.map(() => 0)
   );
   const finePointerRef = useRef(false);
 
@@ -174,14 +192,8 @@ export function HeroOpeningLayer({
 
     const allEntranceTargets = [
       portraitEntranceRef.current,
-      deskNRef.current,
-      deskERef.current,
-      deskHRef.current,
-      deskARef.current,
-      mobNRef.current,
-      mobERef.current,
-      mobHRef.current,
-      mobARef.current,
+      ...deskLetterRefs.current,
+      ...mobLetterRefs.current,
       sigClipDeskRef.current,
       sigLineDeskRef.current,
       locDeskRef.current,
@@ -252,51 +264,48 @@ export function HeroOpeningLayer({
         );
       }
 
-      // Kinetic NEHA outline assembly (~1.5x extended): per-letter staggered trajectories
+      // Kinetic PRIYANKA outline assembly (~1.5x extended): per-letter staggered trajectories
       if (isDesktop) {
-        const letters = [
-          { el: deskNRef.current, x: -34, y: 24, scale: 1.07, at: 0.15 },
-          { el: deskERef.current, x: -8, y: -26, scale: 1.06, at: 0.24 },
-          { el: deskHRef.current, x: 10, y: 24, scale: 1.06, at: 0.33 },
-          { el: deskARef.current, x: 34, y: -24, scale: 1.07, at: 0.42 },
-        ];
-        for (const { el, x, y, scale, at } of letters) {
+        for (let i = 0; i < PRIYANKA_LETTERS.length; i += 1) {
+          const el = deskLetterRefs.current[i];
           if (!el) continue;
+          const spec = PRIYANKA_LETTERS[i];
           tl.fromTo(
             el,
-            { x, y, scale, opacity: 0 },
+            { x: spec.enterX, y: spec.enterY, scale: spec.enterScale, opacity: 0 },
             {
               x: 0,
               y: 0,
               scale: 1,
               opacity: 1,
-              duration: 1.23,
+              duration: 1.18,
               ease: "power3.out",
             },
-            at
+            0.14 + i * 0.05
           );
         }
       } else {
-        const mobLetters = [
-          { el: mobNRef.current, x: -16, y: 12, scale: 1.05, at: 0.15 },
-          { el: mobERef.current, x: -4, y: -14, scale: 1.04, at: 0.24 },
-          { el: mobHRef.current, x: 5, y: 12, scale: 1.04, at: 0.33 },
-          { el: mobARef.current, x: 16, y: -12, scale: 1.05, at: 0.42 },
-        ];
-        for (const { el, x, y, scale, at } of mobLetters) {
+        for (let i = 0; i < PRIYANKA_LETTERS.length; i += 1) {
+          const el = mobLetterRefs.current[i];
           if (!el) continue;
+          const spec = PRIYANKA_LETTERS[i];
           tl.fromTo(
             el,
-            { x, y, scale, opacity: 0 },
+            {
+              x: spec.mobEnterX,
+              y: spec.mobEnterY,
+              scale: 1.045,
+              opacity: 0,
+            },
             {
               x: 0,
               y: 0,
               scale: 1,
               opacity: 1,
-              duration: 1.17,
+              duration: 1.12,
               ease: "power3.out",
             },
-            at
+            0.14 + i * 0.05
           );
         }
       }
@@ -424,7 +433,7 @@ export function HeroOpeningLayer({
     };
   }, [entranceSettled, idleActive]);
 
-  // Cache resting desktop NEHA letter geometry (updated ONLY on mount/resize/settle, never per pointermove)
+  // Cache resting desktop PRIYANKA letter geometry (updated ONLY on mount/resize/settle, never per pointermove)
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -449,34 +458,58 @@ export function HeroOpeningLayer({
       const baseLeft = centerXView - baseWidth * 0.5;
       const baseTop = centerYView - baseHeight * 0.5;
 
-      const scaleX = baseWidth / 1600;
-      const scaleY = baseHeight / 500;
-      const textRefs = [
-        deskNRef.current,
-        deskERef.current,
-        deskHRef.current,
-        deskARef.current,
-      ];
-      const fallbackX = [185, 605, 1015, 1415];
+      const scaleX = baseWidth / DESK_SVG_WIDTH;
+      const scaleY = baseHeight / DESK_SVG_HEIGHT;
 
-      const centers = textRefs.map((textEl, idx) => {
+      const centers = PRIYANKA_LETTERS.map((spec, idx) => {
+        const textEl = deskLetterRefs.current[idx];
         if (!textEl) {
+          const cx = baseLeft + spec.deskX * scaleX;
+          const cy = baseTop + DESK_SVG_HEIGHT * 0.5 * scaleY;
           return {
-            cx: baseLeft + fallbackX[idx] * scaleX,
-            cy: baseTop + 250 * scaleY,
+            cx,
+            cy,
+            left: cx - 75 * scaleX,
+            right: cx + 75 * scaleX,
+            top: cy - 95 * scaleY,
+            bottom: cy + 95 * scaleY,
           };
         }
         const bbox = textEl.getBBox();
+        const left = baseLeft + bbox.x * scaleX;
+        const right = left + bbox.width * scaleX;
+        const top = baseTop + bbox.y * scaleY;
+        const bottom = top + bbox.height * scaleY;
         return {
-          cx: baseLeft + (bbox.x + bbox.width * 0.5) * scaleX,
-          cy: baseTop + (bbox.y + bbox.height * 0.5) * scaleY,
+          cx: left + bbox.width * 0.5 * scaleX,
+          cy: top + bbox.height * 0.5 * scaleY,
+          left,
+          right,
+          top,
+          bottom,
         };
       });
+
+      const wordBounds = centers.reduce(
+        (acc, c) => ({
+          left: Math.min(acc.left, c.left),
+          right: Math.max(acc.right, c.right),
+          top: Math.min(acc.top, c.top),
+          bottom: Math.max(acc.bottom, c.bottom),
+        }),
+        {
+          left: Number.POSITIVE_INFINITY,
+          right: Number.NEGATIVE_INFINITY,
+          top: Number.POSITIVE_INFINITY,
+          bottom: Number.NEGATIVE_INFINITY,
+        }
+      );
 
       letterGeometryRef.current = {
         scaleX,
         scaleY,
-        haloRadius: Math.max(240, baseWidth * 0.28),
+        haloRadius: Math.max(200, baseWidth * 0.19),
+        wordBounds,
         centers,
       };
     };
@@ -597,17 +630,52 @@ export function HeroOpeningLayer({
         }
       }
 
-      const proxies = [
-        deskNProxyRef.current,
-        deskEProxyRef.current,
-        deskHProxyRef.current,
-        deskAProxyRef.current,
-      ];
+      const proxies = deskLetterProxyRefs.current;
+      const fillEls = letterFillRefs.current;
+      const fillStops = fillStopRefs.current;
+      const fillProgress = letterFillProgressRef.current;
       const geom = letterGeometryRef.current;
       const ptr = pointerCoordsRef.current;
       const letterStates = letterStatesRef.current;
+      const wave = wordWaveRef.current;
 
-      for (let i = 0; i < 4; i += 1) {
+      const isWordHovered =
+        allowPointer &&
+        ptr.active &&
+        geom !== null &&
+        ptr.x >= geom.wordBounds.left - 24 &&
+        ptr.x <= geom.wordBounds.right + 24 &&
+        ptr.y >= geom.wordBounds.top - 20 &&
+        ptr.y <= geom.wordBounds.bottom + 20;
+
+      if (isWordHovered && geom) {
+        if (!wave.hovered) {
+          wave.hovered = true;
+          // Anchor wave origin at whichever letter cursor entered closest to
+          let bestIdx = 0;
+          let bestDx = Number.POSITIVE_INFINITY;
+          for (let k = 0; k < geom.centers.length; k += 1) {
+            const d = Math.abs(ptr.x - geom.centers[k].cx);
+            if (d < bestDx) {
+              bestDx = d;
+              bestIdx = k;
+            }
+          }
+          wave.anchorIdx = bestIdx;
+        }
+        wave.progress = Math.min(1, wave.progress + dt / 1550);
+      } else {
+        wave.hovered = false;
+        wave.progress = Math.max(0, wave.progress - dt / 820);
+      }
+
+      const maxAnchorDist = Math.max(
+        1,
+        wave.anchorIdx,
+        PRIYANKA_LETTERS.length - 1 - wave.anchorIdx
+      );
+
+      for (let i = 0; i < PRIYANKA_LETTERS.length; i += 1) {
         const proxy = proxies[i];
         if (!proxy) continue;
 
@@ -634,6 +702,57 @@ export function HeroOpeningLayer({
               -0.85,
               Math.min(0.85, (dx / geom.haloRadius) * 1.15 * prox)
             );
+          }
+        }
+
+        // Cascading liquid silk-ink white fill across ALL 8 letters when hovering PRIYANKA
+        const distNorm = Math.abs(i - wave.anchorIdx) / maxAnchorDist;
+        const targetFill = isWordHovered
+          ? clamp01((wave.progress - distNorm * 0.44) / 0.56)
+          : 0;
+        const prevFill = fillProgress[i];
+        const nextFill = isWordHovered
+          ? targetFill > prevFill
+            ? Math.min(targetFill, prevFill + dt / 720)
+            : targetFill
+          : Math.max(0, prevFill - dt / 780);
+
+        if (nextFill !== prevFill) {
+          fillProgress[i] = nextFill;
+          const fillEl = fillEls[i];
+          const stops = fillStops[i];
+          if (fillEl && stops) {
+            if (nextFill <= 0.001) {
+              fillEl.style.opacity = "0";
+              fillEl.style.visibility = "hidden";
+              if (!fillEl.getAttribute("mask")) {
+                fillEl.setAttribute("mask", `url(#priyanka-fill-mask-${i})`);
+              }
+            } else if (nextFill >= 0.995) {
+              // Remove mask at 100% so every serif & ascender renders crisp pure #FFFFFF with zero clipping
+              fillEl.removeAttribute("mask");
+              fillEl.style.visibility = "visible";
+              fillEl.style.opacity = "1";
+            } else {
+              if (!fillEl.getAttribute("mask")) {
+                fillEl.setAttribute("mask", `url(#priyanka-fill-mask-${i})`);
+              }
+              const eased =
+                nextFill < 0.5
+                  ? 4 * nextFill * nextFill * nextFill
+                  : 1 - Math.pow(-2 * nextFill + 2, 3) / 2;
+              const lead = eased * 1.32;
+              const o1 = Math.max(0, Math.min(1, lead - 0.30));
+              const o2 = Math.max(0, Math.min(1, lead - 0.15));
+              const o3 = Math.max(0, Math.min(1, lead - 0.02));
+              const o4 = Math.max(0, Math.min(1, lead));
+              stops.s1?.setAttribute("offset", `${(o1 * 100).toFixed(2)}%`);
+              stops.s2?.setAttribute("offset", `${(o2 * 100).toFixed(2)}%`);
+              stops.s3?.setAttribute("offset", `${(o3 * 100).toFixed(2)}%`);
+              stops.s4?.setAttribute("offset", `${(o4 * 100).toFixed(2)}%`);
+              fillEl.style.visibility = "visible";
+              fillEl.style.opacity = String(Math.min(1, eased * 4.5));
+            }
           }
         }
 
@@ -678,13 +797,13 @@ export function HeroOpeningLayer({
         portraitScrollRef.current.style.transform = `translate3d(0, 0, 0) scale(${pScale.toFixed(4)})`;
       }
 
-      // State B: Giant outlined NEHA expands & drifts outward smoothly
-      if (nehaScrollRef.current) {
+      // State B: Giant outlined PRIYANKA expands & drifts outward smoothly
+      if (heroTitleScrollRef.current) {
         const expand = range(u, 0.04, 0.56);
         const fadeOut = smooth(range(u, 0.22, 0.54));
         const scale = 1 + expand * 0.42;
-        nehaScrollRef.current.style.opacity = String(1 - fadeOut);
-        nehaScrollRef.current.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(4)})`;
+        heroTitleScrollRef.current.style.opacity = String(1 - fadeOut);
+        heroTitleScrollRef.current.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(4)})`;
       }
 
       // State B: Signature, Jharkhand, left label & chevron clear rapidly on initial scroll
@@ -866,9 +985,9 @@ export function HeroOpeningLayer({
         </span>
       </div>
 
-      {/* Kinetic Outlined NEHA Typography (Scroll outer -> Independent per-letter cursor <g> -> GSAP entrance <text>) */}
+      {/* Kinetic Outlined PRIYANKA Typography (Scroll outer -> Independent per-letter cursor <g> -> GSAP entrance <text>) */}
       <div
-        ref={nehaScrollRef}
+        ref={heroTitleScrollRef}
         aria-hidden="true"
         className="absolute inset-0 flex items-center justify-center will-change-[opacity,transform]"
       >
@@ -876,26 +995,123 @@ export function HeroOpeningLayer({
           {/* Desktop SVG */}
           <svg
             ref={desktopSvgRef}
-            viewBox="0 0 1600 500"
-            className="hidden md:block aspect-[16/5] w-[93vw] max-w-[1800px] overflow-visible drop-shadow-[0_1px_8px_rgba(11,11,11,0.5)]"
+            viewBox={`0 0 ${DESK_SVG_WIDTH} ${DESK_SVG_HEIGHT}`}
+            className="hidden md:block aspect-[30/7] w-[94vw] max-w-[1820px] overflow-visible drop-shadow-[0_1px_8px_rgba(11,11,11,0.5)]"
           >
-            {(
-              [
-                { proxyRef: deskNProxyRef, ref: deskNRef, ch: "N", x: 185 },
-                { proxyRef: deskEProxyRef, ref: deskERef, ch: "E", x: 605 },
-                { proxyRef: deskHProxyRef, ref: deskHRef, ch: "H", x: 1015 },
-                { proxyRef: deskAProxyRef, ref: deskARef, ch: "A", x: 1415 },
-              ] as const
-            ).map(({ proxyRef, ref, ch, x }) => (
+            <defs>
+              {PRIYANKA_LETTERS.map(({ ch, deskX }, idx) => (
+                <g key={`fill-def-${ch}-${idx}`}>
+                  <linearGradient
+                    id={`priyanka-fill-grad-${idx}`}
+                    gradientUnits="userSpaceOnUse"
+                    x1={deskX - 70}
+                    y1="325"
+                    x2={deskX + 55}
+                    y2="100"
+                  >
+                    <stop
+                      ref={(el) => {
+                        fillStopRefs.current[idx] ??= {
+                          s1: null,
+                          s2: null,
+                          s3: null,
+                          s4: null,
+                        };
+                        fillStopRefs.current[idx].s1 = el;
+                      }}
+                      offset="0%"
+                      stopColor="#FFFFFF"
+                      stopOpacity="1"
+                    />
+                    <stop
+                      ref={(el) => {
+                        fillStopRefs.current[idx] ??= {
+                          s1: null,
+                          s2: null,
+                          s3: null,
+                          s4: null,
+                        };
+                        fillStopRefs.current[idx].s2 = el;
+                      }}
+                      offset="0%"
+                      stopColor="#FFFFFF"
+                      stopOpacity="0.92"
+                    />
+                    <stop
+                      ref={(el) => {
+                        fillStopRefs.current[idx] ??= {
+                          s1: null,
+                          s2: null,
+                          s3: null,
+                          s4: null,
+                        };
+                        fillStopRefs.current[idx].s3 = el;
+                      }}
+                      offset="0%"
+                      stopColor="#FFFFFF"
+                      stopOpacity="0.22"
+                    />
+                    <stop
+                      ref={(el) => {
+                        fillStopRefs.current[idx] ??= {
+                          s1: null,
+                          s2: null,
+                          s3: null,
+                          s4: null,
+                        };
+                        fillStopRefs.current[idx].s4 = el;
+                      }}
+                      offset="0%"
+                      stopColor="#FFFFFF"
+                      stopOpacity="0"
+                    />
+                  </linearGradient>
+                  <mask
+                    id={`priyanka-fill-mask-${idx}`}
+                    maskUnits="userSpaceOnUse"
+                  >
+                    <rect
+                      x={deskX - 180}
+                      y="40"
+                      width="360"
+                      height="340"
+                      fill={`url(#priyanka-fill-grad-${idx})`}
+                    />
+                  </mask>
+                </g>
+              ))}
+            </defs>
+            {PRIYANKA_LETTERS.map(({ ch, deskX }, idx) => (
               <g
-                key={ch}
-                ref={proxyRef}
+                key={`${ch}-${idx}`}
+                ref={(el) => {
+                  deskLetterProxyRefs.current[idx] = el;
+                }}
                 className="[transform-box:fill-box] origin-center"
               >
                 <text
-                  ref={ref}
-                  x={x}
-                  y="395"
+                  ref={(el) => {
+                    letterFillRefs.current[idx] = el;
+                  }}
+                  x={deskX}
+                  y="310"
+                  textAnchor="middle"
+                  fill="#FFFFFF"
+                  stroke="none"
+                  mask={`url(#priyanka-fill-mask-${idx})`}
+                  fontFamily="var(--font-display), 'Playfair Display', Georgia, serif"
+                  fontSize="265"
+                  fontWeight="400"
+                  style={{ opacity: 0, visibility: "hidden" }}
+                >
+                  {ch}
+                </text>
+                <text
+                  ref={(el) => {
+                    deskLetterRefs.current[idx] = el;
+                  }}
+                  x={deskX}
+                  y="310"
                   textAnchor="middle"
                   fill="none"
                   stroke="#F4F0EA"
@@ -903,7 +1119,7 @@ export function HeroOpeningLayer({
                   strokeWidth="1.15"
                   vectorEffect="non-scaling-stroke"
                   fontFamily="var(--font-display), 'Playfair Display', Georgia, serif"
-                  fontSize="430"
+                  fontSize="265"
                   fontWeight="400"
                   className="[transform-box:fill-box] origin-center"
                   style={{
@@ -917,32 +1133,27 @@ export function HeroOpeningLayer({
           </svg>
 
           {/* Mobile SVG */}
-          <div className="md:hidden absolute inset-x-0 top-[53dvh] flex justify-center px-3">
+          <div className="md:hidden absolute inset-x-0 top-[53dvh] flex justify-center px-2">
             <svg
-              viewBox="0 0 800 260"
-              className="aspect-[40/13] w-[94vw] overflow-visible drop-shadow-[0_1px_6px_rgba(11,11,11,0.65)]"
+              viewBox={`0 0 ${MOB_SVG_WIDTH} ${MOB_SVG_HEIGHT}`}
+              className="aspect-[45/11] w-[94vw] overflow-visible drop-shadow-[0_1px_6px_rgba(11,11,11,0.65)]"
             >
-              {(
-                [
-                  { ref: mobNRef, ch: "N", x: 105 },
-                  { ref: mobERef, ch: "E", x: 310 },
-                  { ref: mobHRef, ch: "H", x: 505 },
-                  { ref: mobARef, ch: "A", x: 695 },
-                ] as const
-              ).map(({ ref, ch, x }) => (
+              {PRIYANKA_LETTERS.map(({ ch, mobX }, idx) => (
                 <text
-                  key={ch}
-                  ref={ref}
-                  x={x}
-                  y="206"
+                  key={`${ch}-${idx}`}
+                  ref={(el) => {
+                    mobLetterRefs.current[idx] = el;
+                  }}
+                  x={mobX}
+                  y="156"
                   textAnchor="middle"
                   fill="none"
                   stroke="#F4F0EA"
                   strokeOpacity="0.90"
-                  strokeWidth="1.05"
+                  strokeWidth="1.0"
                   vectorEffect="non-scaling-stroke"
                   fontFamily="var(--font-display), 'Playfair Display', Georgia, serif"
-                  fontSize="225"
+                  fontSize="132"
                   fontWeight="400"
                   className="[transform-box:fill-box] origin-center"
                   style={{

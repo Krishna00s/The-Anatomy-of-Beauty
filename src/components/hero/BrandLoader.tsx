@@ -84,7 +84,7 @@ export function BrandLoader({
   return (
     <div
       role="status"
-      aria-label="Loading Neha Makeover experience"
+      aria-label="Loading Priyanka Makeover experience"
       className={`fixed inset-0 z-40 overflow-hidden select-none ${
         isOpening ? "pointer-events-none" : ""
       }`}
@@ -140,15 +140,15 @@ export function BrandLoader({
         {/* Wordmark with sweeping calligraphic deep burgundy signature stroke */}
         <div className="animate-loader-wordmark relative flex flex-col items-center text-center">
           <div className="relative">
-            <h1 className="font-display text-[clamp(2.85rem,7vw,5.25rem)] font-normal leading-none tracking-[0.06em] text-[#0B0B0B]">
-              NEHA
+            <h1 className="font-display text-[clamp(2.15rem,6.4vw,4.85rem)] font-normal leading-none tracking-[0.06em] text-[#0B0B0B]">
+              PRIYANKA
             </h1>
 
             {/* Sweeping calligraphic burgundy (#681B27) pigment gesture with upper-right loop & tapered exit */}
             <svg
               aria-hidden="true"
               viewBox="0 0 520 220"
-              className="pointer-events-none absolute left-1/2 top-1/2 h-[165px] w-[330px] -translate-x-1/2 -translate-y-[47%] overflow-visible md:h-[200px] md:w-[420px]"
+              className="pointer-events-none absolute left-1/2 top-1/2 h-[155px] w-[350px] -translate-x-1/2 -translate-y-[47%] overflow-visible md:h-[210px] md:w-[540px]"
               fill="none"
             >
               <defs>

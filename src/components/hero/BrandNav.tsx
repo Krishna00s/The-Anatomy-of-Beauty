@@ -61,14 +61,14 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
             </button>
           </div>
 
-          {/* Center: NEHA MAKEOVER wordmark */}
+          {/* Center: PRIYANKA MAKEOVER wordmark */}
           <button
             type="button"
             onClick={() => navigateAndClose("hero")}
             className="pointer-events-auto flex flex-col items-center text-center focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#B69A70]"
           >
-            <span className="font-display text-[17px] font-normal leading-none tracking-[0.22em] text-[#F4F0EA] md:text-[21px]">
-              NEHA
+            <span className="font-display text-[15px] font-normal leading-none tracking-[0.18em] text-[#F4F0EA] md:text-[19px] md:tracking-[0.2em]">
+              PRIYANKA
             </span>
             <span className="mt-1 font-sans text-[7px] font-medium uppercase tracking-[0.55em] text-[#F4F0EA]/80 md:text-[8px]">
               MAKEOVER
@@ -133,7 +133,7 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
                 onClick={() => navigateAndClose("hero")}
                 className="font-display text-4xl tracking-[0.04em] text-[#F4F0EA] transition-colors hover:text-[#B69A70] md:text-6xl"
               >
-                NEHA MAKEOVER
+                PRIYANKA MAKEOVER
               </button>
               <button
                 type="button"
@@ -161,7 +161,7 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
             <div className="my-auto max-w-md space-y-5">
               <div>
                 <h2 className="font-display text-4xl tracking-[0.05em] text-[#F4F0EA] md:text-5xl">
-                  NEHA
+                  PRIYANKA
                 </h2>
                 <p className="mt-1 font-sans text-[11px] uppercase tracking-[0.52em] text-[#F4F0EA]/80">
                   MAKEOVER
@@ -178,7 +178,7 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
           )}
 
           <div className="flex items-center justify-between border-t border-[#F4F0EA]/10 pt-5 font-sans text-[10px] uppercase tracking-[0.32em] text-[#F4F0EA]/55">
-            <span>NEHA MAKEOVER</span>
+            <span>PRIYANKA MAKEOVER</span>
             <span>JHARKHAND</span>
           </div>
         </div>

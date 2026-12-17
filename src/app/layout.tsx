@@ -54,9 +54,9 @@ const alexBrush = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "NEHA MAKEOVER — The Anatomy of Beauty.",
+  title: "PRIYANKA MAKEOVER — The Anatomy of Beauty.",
   description:
-    "Neha Makeover · Makeup artist, Jharkhand. Bridal and contemporary editorial beauty showcase.",
+    "Priyanka Makeover · Makeup artist, Jharkhand. Bridal and contemporary editorial beauty showcase.",
 };
 
 export default function RootLayout({
