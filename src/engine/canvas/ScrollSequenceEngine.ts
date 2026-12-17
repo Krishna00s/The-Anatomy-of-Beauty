@@ -468,6 +468,7 @@ export class ScrollSequenceEngine {
           introHeightPx: this.introHeightPx,
           maxScrollY: this.maxScrollY,
           activeScene: this.activeSceneId,
+          timestampMs: now,
         });
       }
 

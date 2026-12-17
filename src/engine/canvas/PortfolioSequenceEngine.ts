@@ -277,9 +277,11 @@ export class PortfolioSequenceEngine {
 
     if (!this.prefersReducedMotion) {
       this.lenis = new Lenis({
-        duration: 1.2,
+        duration: 1.0,
         easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
         smoothWheel: true,
+        syncTouch: false,
+        anchors: { duration: 1.0 },
       });
     }
 
@@ -343,7 +345,7 @@ export class PortfolioSequenceEngine {
     }
 
     if (this.lenis && !this.prefersReducedMotion) {
-      this.lenis.scrollTo(targetY, { duration: 1.15 });
+      this.lenis.scrollTo(targetY, { duration: 1.0 });
     } else {
       window.scrollTo({
         top: targetY,
@@ -602,7 +604,12 @@ export class PortfolioSequenceEngine {
   }
 
   private syncScrollTarget(now: number, snapCurrent = false): void {
-    const currentY = Math.max(0, window.scrollY || 0);
+    const currentY = Math.max(
+      0,
+      this.lenis && !this.prefersReducedMotion
+        ? this.lenis.scroll
+        : window.scrollY || 0
+    );
     const deltaY = currentY - this.lastScrollY;
 
     if (Math.abs(deltaY) > 0.25) {
@@ -656,7 +663,9 @@ export class PortfolioSequenceEngine {
     // Cap deltaTime at 100 ms to avoid erratic leaps after tab-switch gaps.
     const dt = Math.min(rawDeltaMs, 100);
 
-    if (this.prefersReducedMotion) {
+    // Lenis already provides restrained scroll easing on desktop while native touch
+    // handles mobile scrolling directly; avoid double-smoothing or chasing old targets.
+    if (this.prefersReducedMotion || this.lenis) {
       this.currentFrameFloat = this.targetFrameFloat;
     } else {
       const diff = this.targetFrameFloat - this.currentFrameFloat;
@@ -737,6 +746,7 @@ export class PortfolioSequenceEngine {
           introHeightPx: this.introHeightPx,
           maxScrollY: this.maxScrollY,
           activeScene: this.activeSceneId,
+          timestampMs: now,
         });
       }
 

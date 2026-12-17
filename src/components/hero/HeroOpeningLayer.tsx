@@ -113,7 +113,11 @@ export function HeroOpeningLayer({
 
   // Pointer-parallax intermediate wrappers (desktop fine-pointer only in settled State A)
   const portraitParallaxRef = useRef<HTMLDivElement | null>(null);
-  const nehaParallaxRef = useRef<HTMLDivElement | null>(null);
+  const desktopSvgRef = useRef<SVGSVGElement | null>(null);
+  const deskNProxyRef = useRef<SVGGElement | null>(null);
+  const deskEProxyRef = useRef<SVGGElement | null>(null);
+  const deskHProxyRef = useRef<SVGGElement | null>(null);
+  const deskAProxyRef = useRef<SVGGElement | null>(null);
 
   // Inner GSAP choreographed entrance refs
   const portraitEntranceRef = useRef<HTMLDivElement | null>(null);
@@ -134,10 +138,22 @@ export function HeroOpeningLayer({
   const scrollCueEntranceRef = useRef<HTMLSpanElement | null>(null);
 
   const entranceTlRef = useRef<gsap.core.Timeline | null>(null);
+  const entranceSettledRef = useRef(false);
   const scrollLockRef = useRef(false);
   const introProgressRef = useRef(0);
+  const lastTickAtRef = useRef(0);
   const pointerTargetRef = useRef({ nx: 0, ny: 0 });
   const pointerCurrentRef = useRef({ nx: 0, ny: 0 });
+  const pointerCoordsRef = useRef({ x: 0, y: 0, active: false });
+  const letterGeometryRef = useRef<{
+    scaleX: number;
+    scaleY: number;
+    haloRadius: number;
+    centers: { cx: number; cy: number }[];
+  } | null>(null);
+  const letterStatesRef = useRef(
+    Array.from({ length: 4 }, () => ({ x: 0, y: 0, scale: 1, rot: 0 }))
+  );
   const finePointerRef = useRef(false);
 
   const [entranceSettled, setEntranceSettled] = useState(false);
@@ -175,149 +191,171 @@ export function HeroOpeningLayer({
       scrollCueEntranceRef.current,
     ].filter(Boolean);
 
-    if (prefersReduced || scrollLockRef.current) {
-      gsap.set(allEntranceTargets, { clearProps: "all", opacity: 1 });
+    const snapAllToRest = () => {
+      gsap.killTweensOf(allEntranceTargets);
+      gsap.set(allEntranceTargets, {
+        x: 0,
+        y: 0,
+        scale: 1,
+        opacity: 1,
+      });
       if (sigClipDeskRef.current) {
-        sigClipDeskRef.current.style.clipPath = "inset(0 0% 0 0)";
+        sigClipDeskRef.current.style.clipPath = "";
       }
       if (sigClipMobRef.current) {
-        sigClipMobRef.current.style.clipPath = "inset(0 0% 0 0)";
+        sigClipMobRef.current.style.clipPath = "";
       }
       if (sigLineDeskRef.current) {
-        sigLineDeskRef.current.style.transform = "scaleX(1)";
+        sigLineDeskRef.current.style.transform = "";
       }
+    };
+
+    // Baseline guarantee: all desktop & mobile targets rest cleanly visible even if GSAP is skipped or fails.
+    snapAllToRest();
+
+    if (prefersReduced || scrollLockRef.current) {
+      entranceSettledRef.current = true;
       setEntranceSettled(true);
       return;
     }
 
-    const tl = gsap.timeline({
-      onComplete: () => {
-        setEntranceSettled(true);
-      },
-    });
-    entranceTlRef.current = tl;
-
-    // Portrait parallax entrance (50-850ms): 1.08 -> 1.0 + gentle positional drift
-    if (portraitEntranceRef.current) {
-      tl.fromTo(
-        portraitEntranceRef.current,
-        {
-          scale: 1.08,
-          x: isDesktop ? -22 : 0,
-          y: isDesktop ? 8 : 16,
-          opacity: 0.15,
+    let tl: gsap.core.Timeline;
+    try {
+      tl = gsap.timeline({
+        onComplete: () => {
+          entranceSettledRef.current = true;
+          setEntranceSettled(true);
         },
-        {
-          scale: 1,
-          x: 0,
-          y: 0,
-          opacity: 1,
-          duration: 0.85,
-          ease: "power3.out",
-          force3D: true,
-        },
-        0.04
-      );
-    }
+      });
+      entranceTlRef.current = tl;
 
-    // Kinetic NEHA outline assembly (100-1000ms): per-letter staggered trajectories
-    if (isDesktop) {
-      const letters = [
-        { el: deskNRef.current, x: -34, y: 24, scale: 1.07, at: 0.1 },
-        { el: deskERef.current, x: -8, y: -26, scale: 1.06, at: 0.16 },
-        { el: deskHRef.current, x: 10, y: 24, scale: 1.06, at: 0.22 },
-        { el: deskARef.current, x: 34, y: -24, scale: 1.07, at: 0.28 },
-      ];
-      for (const { el, x, y, scale, at } of letters) {
-        if (!el) continue;
+      // Portrait parallax entrance (~1.5x extended): 1.08 -> 1.0 + gentle positional drift
+      if (portraitEntranceRef.current) {
         tl.fromTo(
-          el,
-          { x, y, scale, opacity: 0 },
+          portraitEntranceRef.current,
           {
+            scale: 1.08,
+            x: isDesktop ? -22 : 0,
+            y: isDesktop ? 8 : 16,
+            opacity: 0.15,
+          },
+          {
+            scale: 1,
             x: 0,
             y: 0,
-            scale: 1,
             opacity: 1,
-            duration: 0.82,
+            duration: 1.28,
             ease: "power3.out",
+            force3D: true,
           },
-          at
+          0.06
         );
       }
-    } else {
-      const mobLetters = [
-        { el: mobNRef.current, x: -16, y: 12, scale: 1.05, at: 0.1 },
-        { el: mobERef.current, x: -4, y: -14, scale: 1.04, at: 0.16 },
-        { el: mobHRef.current, x: 5, y: 12, scale: 1.04, at: 0.22 },
-        { el: mobARef.current, x: 16, y: -12, scale: 1.05, at: 0.28 },
-      ];
-      for (const { el, x, y, scale, at } of mobLetters) {
-        if (!el) continue;
+
+      // Kinetic NEHA outline assembly (~1.5x extended): per-letter staggered trajectories
+      if (isDesktop) {
+        const letters = [
+          { el: deskNRef.current, x: -34, y: 24, scale: 1.07, at: 0.15 },
+          { el: deskERef.current, x: -8, y: -26, scale: 1.06, at: 0.24 },
+          { el: deskHRef.current, x: 10, y: 24, scale: 1.06, at: 0.33 },
+          { el: deskARef.current, x: 34, y: -24, scale: 1.07, at: 0.42 },
+        ];
+        for (const { el, x, y, scale, at } of letters) {
+          if (!el) continue;
+          tl.fromTo(
+            el,
+            { x, y, scale, opacity: 0 },
+            {
+              x: 0,
+              y: 0,
+              scale: 1,
+              opacity: 1,
+              duration: 1.23,
+              ease: "power3.out",
+            },
+            at
+          );
+        }
+      } else {
+        const mobLetters = [
+          { el: mobNRef.current, x: -16, y: 12, scale: 1.05, at: 0.15 },
+          { el: mobERef.current, x: -4, y: -14, scale: 1.04, at: 0.24 },
+          { el: mobHRef.current, x: 5, y: 12, scale: 1.04, at: 0.33 },
+          { el: mobARef.current, x: 16, y: -12, scale: 1.05, at: 0.42 },
+        ];
+        for (const { el, x, y, scale, at } of mobLetters) {
+          if (!el) continue;
+          tl.fromTo(
+            el,
+            { x, y, scale, opacity: 0 },
+            {
+              x: 0,
+              y: 0,
+              scale: 1,
+              opacity: 1,
+              duration: 1.17,
+              ease: "power3.out",
+            },
+            at
+          );
+        }
+      }
+
+      // Handwritten Makeup artist signature left-to-right sweep (~1.5x extended)
+      const sigTarget = isDesktop ? sigClipDeskRef.current : sigClipMobRef.current;
+      if (sigTarget) {
         tl.fromTo(
-          el,
-          { x, y, scale, opacity: 0 },
+          sigTarget,
+          { clipPath: "inset(0 100% 0 0)", opacity: 0.2 },
           {
-            x: 0,
-            y: 0,
-            scale: 1,
+            clipPath: "inset(0 0% 0 0)",
             opacity: 1,
-            duration: 0.78,
-            ease: "power3.out",
+            duration: 0.93,
+            ease: "power2.out",
           },
-          at
+          0.82
         );
       }
-    }
+      if (isDesktop && sigLineDeskRef.current) {
+        tl.fromTo(
+          sigLineDeskRef.current,
+          { scaleX: 0, opacity: 0 },
+          { scaleX: 1, opacity: 1, duration: 0.68, ease: "power2.out" },
+          1.08
+        );
+      }
 
-    // Handwritten Makeup artist signature left-to-right sweep (550-1150ms)
-    const sigTarget = isDesktop ? sigClipDeskRef.current : sigClipMobRef.current;
-    if (sigTarget) {
-      tl.fromTo(
-        sigTarget,
-        { clipPath: "inset(0 100% 0 0)", opacity: 0.2 },
-        {
-          clipPath: "inset(0 0% 0 0)",
-          opacity: 1,
-          duration: 0.62,
-          ease: "power2.out",
-        },
-        0.55
-      );
-    }
-    if (isDesktop && sigLineDeskRef.current) {
-      tl.fromTo(
-        sigLineDeskRef.current,
-        { scaleX: 0, opacity: 0 },
-        { scaleX: 1, opacity: 1, duration: 0.45, ease: "power2.out" },
-        0.72
-      );
-    }
-
-    // Location (JHARKHAND), vertical annotation & scroll cue settle cleanly (750-1200ms)
-    const locTarget = isDesktop ? locDeskRef.current : locMobRef.current;
-    if (locTarget) {
-      tl.fromTo(
-        locTarget,
-        { y: 10, opacity: 0 },
-        { y: 0, opacity: 1, duration: 0.48, ease: "power2.out" },
-        0.78
-      );
-    }
-    if (isDesktop && leftLabelEntranceRef.current) {
-      tl.fromTo(
-        leftLabelEntranceRef.current,
-        { opacity: 0, y: 12 },
-        { opacity: 1, y: 0, duration: 0.5, ease: "power2.out" },
-        0.78
-      );
-    }
-    if (scrollCueEntranceRef.current) {
-      tl.fromTo(
-        scrollCueEntranceRef.current,
-        { opacity: 0, y: 6 },
-        { opacity: 1, y: 0, duration: 0.45, ease: "power2.out" },
-        0.88
-      );
+      // Location (JHARKHAND), vertical annotation & scroll cue settle cleanly (~1.5x extended)
+      const locTarget = isDesktop ? locDeskRef.current : locMobRef.current;
+      if (locTarget) {
+        tl.fromTo(
+          locTarget,
+          { y: 10, opacity: 0 },
+          { y: 0, opacity: 1, duration: 0.72, ease: "power2.out" },
+          1.17
+        );
+      }
+      if (isDesktop && leftLabelEntranceRef.current) {
+        tl.fromTo(
+          leftLabelEntranceRef.current,
+          { opacity: 0, y: 12 },
+          { opacity: 1, y: 0, duration: 0.75, ease: "power2.out" },
+          1.17
+        );
+      }
+      if (scrollCueEntranceRef.current) {
+        tl.fromTo(
+          scrollCueEntranceRef.current,
+          { opacity: 0, y: 6 },
+          { opacity: 1, y: 0, duration: 0.68, ease: "power2.out" },
+          1.32
+        );
+      }
+    } catch {
+      snapAllToRest();
+      entranceSettledRef.current = true;
+      queueMicrotask(() => setEntranceSettled(true));
+      return;
     }
 
     return () => {
@@ -386,7 +424,85 @@ export function HeroOpeningLayer({
     };
   }, [entranceSettled, idleActive]);
 
-  // Restrained desktop fine-pointer tracking (disabled on touch devices & reduced motion)
+  // Cache resting desktop NEHA letter geometry (updated ONLY on mount/resize/settle, never per pointermove)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const measureDesktopLetters = () => {
+      const svg = desktopSvgRef.current;
+      if (!svg || window.innerWidth < 768) {
+        letterGeometryRef.current = null;
+        return;
+      }
+      const svgRect = svg.getBoundingClientRect();
+      if (svgRect.width <= 0 || svgRect.height <= 0) return;
+
+      // Normalize back to u = 0 resting coordinates even if resized slightly scrolled.
+      const scrollScale = Math.max(
+        0.01,
+        1 + range(introProgressRef.current, 0.04, 0.56) * 0.42
+      );
+      const baseWidth = svgRect.width / scrollScale;
+      const baseHeight = svgRect.height / scrollScale;
+      const centerXView = svgRect.left + svgRect.width * 0.5;
+      const centerYView = svgRect.top + svgRect.height * 0.5;
+      const baseLeft = centerXView - baseWidth * 0.5;
+      const baseTop = centerYView - baseHeight * 0.5;
+
+      const scaleX = baseWidth / 1600;
+      const scaleY = baseHeight / 500;
+      const textRefs = [
+        deskNRef.current,
+        deskERef.current,
+        deskHRef.current,
+        deskARef.current,
+      ];
+      const fallbackX = [185, 605, 1015, 1415];
+
+      const centers = textRefs.map((textEl, idx) => {
+        if (!textEl) {
+          return {
+            cx: baseLeft + fallbackX[idx] * scaleX,
+            cy: baseTop + 250 * scaleY,
+          };
+        }
+        const bbox = textEl.getBBox();
+        return {
+          cx: baseLeft + (bbox.x + bbox.width * 0.5) * scaleX,
+          cy: baseTop + (bbox.y + bbox.height * 0.5) * scaleY,
+        };
+      });
+
+      letterGeometryRef.current = {
+        scaleX,
+        scaleY,
+        haloRadius: Math.max(240, baseWidth * 0.28),
+        centers,
+      };
+    };
+
+    measureDesktopLetters();
+
+    let active = true;
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (active) measureDesktopLetters();
+      });
+    }
+
+    const observer = new ResizeObserver(measureDesktopLetters);
+    if (desktopSvgRef.current) {
+      observer.observe(desktopSvgRef.current);
+    }
+    window.addEventListener("resize", measureDesktopLetters, { passive: true });
+    return () => {
+      active = false;
+      observer.disconnect();
+      window.removeEventListener("resize", measureDesktopLetters);
+    };
+  }, [entranceSettled]);
+
+  // Restrained desktop fine-pointer tracking (disabled on touch devices, during opening, & on scroll)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const isFine =
@@ -397,7 +513,10 @@ export function HeroOpeningLayer({
 
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
-      if (introProgressRef.current >= 0.025) return;
+      if (!entranceSettledRef.current || introProgressRef.current >= 0.025) return;
+      pointerCoordsRef.current.x = e.clientX;
+      pointerCoordsRef.current.y = e.clientY;
+      pointerCoordsRef.current.active = true;
       const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
       const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
       pointerTargetRef.current.nx = Math.max(-1, Math.min(1, nx));
@@ -405,6 +524,7 @@ export function HeroOpeningLayer({
     };
 
     const onPointerLeave = () => {
+      pointerCoordsRef.current.active = false;
       pointerTargetRef.current.nx = 0;
       pointerTargetRef.current.ny = 0;
     };
@@ -417,18 +537,31 @@ export function HeroOpeningLayer({
     };
   }, []);
 
-  // Unified single-rAF scroll & restrained pointer-parallax updater
+  // Unified single-rAF scroll, portrait parallax & per-letter proximity updater
   useEffect(() => {
-    const applyFrame = ({ introProgress }: ScrollHeroSyncState) => {
+    const applyFrame = ({ introProgress, timestampMs }: ScrollHeroSyncState) => {
       const u = clamp01(introProgress);
       introProgressRef.current = u;
+
+      const now = timestampMs ?? performance.now();
+      const dt =
+        lastTickAtRef.current > 0
+          ? Math.min(50, Math.max(1, now - lastTickAtRef.current))
+          : 16.67;
+      lastTickAtRef.current = now;
+      const alpha = 1 - Math.pow(0.86, dt / (1000 / 60));
 
       // Scroll takes absolute priority: cancel unfinished entrance tweens & stop rotation
       if (u >= 0.02 && !scrollLockRef.current) {
         scrollLockRef.current = true;
         if (entranceTlRef.current?.isActive()) {
           entranceTlRef.current.progress(1).kill();
+          entranceSettledRef.current = true;
+          setEntranceSettled(true);
         }
+        pointerCoordsRef.current.active = false;
+        pointerTargetRef.current.nx = 0;
+        pointerTargetRef.current.ny = 0;
         setIdleActive(false);
         setPrevIndex(null);
       } else if (u < 0.012 && scrollLockRef.current) {
@@ -440,18 +573,94 @@ export function HeroOpeningLayer({
         rootRef.current.style.visibility = u >= 0.985 ? "hidden" : "visible";
       }
 
-      // Restrained desktop fine-pointer parallax active ONLY in settled State A
-      if (finePointerRef.current && portraitParallaxRef.current && nehaParallaxRef.current) {
-        const allowPointer = u < 0.025;
-        const tx = allowPointer ? pointerTargetRef.current.nx : 0;
-        const ty = allowPointer ? pointerTargetRef.current.ny : 0;
-        const cur = pointerCurrentRef.current;
-        cur.nx += (tx - cur.nx) * 0.08;
-        cur.ny += (ty - cur.ny) * 0.08;
+      // Pointer interactions are strictly limited to settled State A on desktop fine pointers
+      const allowPointer =
+        finePointerRef.current &&
+        entranceSettledRef.current &&
+        !scrollLockRef.current &&
+        u < 0.025 &&
+        !document.hidden;
 
-        if (Math.abs(cur.nx) > 0.002 || Math.abs(cur.ny) > 0.002 || !allowPointer) {
-          portraitParallaxRef.current.style.transform = `translate3d(${(cur.nx * 8).toFixed(2)}px, ${(cur.ny * 5).toFixed(2)}px, 0)`;
-          nehaParallaxRef.current.style.transform = `translate3d(${(cur.nx * -4).toFixed(2)}px, ${(cur.ny * -2.5).toFixed(2)}px, 0)`;
+      if (portraitParallaxRef.current) {
+        const tx = allowPointer && pointerCoordsRef.current.active ? pointerTargetRef.current.nx : 0;
+        const ty = allowPointer && pointerCoordsRef.current.active ? pointerTargetRef.current.ny : 0;
+        const cur = pointerCurrentRef.current;
+        cur.nx += (tx - cur.nx) * alpha;
+        cur.ny += (ty - cur.ny) * alpha;
+
+        if (Math.abs(cur.nx) > 0.0015 || Math.abs(cur.ny) > 0.0015) {
+          portraitParallaxRef.current.style.transform = `translate3d(${(cur.nx * 7).toFixed(2)}px, ${(cur.ny * 4.5).toFixed(2)}px, 0)`;
+        } else if (portraitParallaxRef.current.style.transform) {
+          cur.nx = 0;
+          cur.ny = 0;
+          portraitParallaxRef.current.style.transform = "";
+        }
+      }
+
+      const proxies = [
+        deskNProxyRef.current,
+        deskEProxyRef.current,
+        deskHProxyRef.current,
+        deskAProxyRef.current,
+      ];
+      const geom = letterGeometryRef.current;
+      const ptr = pointerCoordsRef.current;
+      const letterStates = letterStatesRef.current;
+
+      for (let i = 0; i < 4; i += 1) {
+        const proxy = proxies[i];
+        if (!proxy) continue;
+
+        let targetX = 0;
+        let targetY = 0;
+        let targetScale = 1;
+        let targetRot = 0;
+
+        if (allowPointer && ptr.active && geom) {
+          const center = geom.centers[i];
+          const dx = ptr.x - center.cx;
+          const dy = ptr.y - center.cy;
+          const dist = Math.hypot(dx, dy);
+          const prox = Math.exp(
+            -1.45 * (dist / geom.haloRadius) * (dist / geom.haloRadius)
+          );
+
+          if (prox > 0.002) {
+            const dirNorm = Math.hypot(dx, dy, 170);
+            targetX = (dx / dirNorm) * 16 * prox;
+            targetY = (dy / dirNorm) * 12 * prox;
+            targetScale = 1 + 0.032 * prox;
+            targetRot = Math.max(
+              -0.85,
+              Math.min(0.85, (dx / geom.haloRadius) * 1.15 * prox)
+            );
+          }
+        }
+
+        const st = letterStates[i];
+        st.x += (targetX - st.x) * alpha;
+        st.y += (targetY - st.y) * alpha;
+        st.scale += (targetScale - st.scale) * alpha;
+        st.rot += (targetRot - st.rot) * alpha;
+
+        const atRest =
+          Math.abs(st.x) < 0.02 &&
+          Math.abs(st.y) < 0.02 &&
+          Math.abs(st.scale - 1) < 0.0002 &&
+          Math.abs(st.rot) < 0.005;
+
+        if (atRest) {
+          st.x = 0;
+          st.y = 0;
+          st.scale = 1;
+          st.rot = 0;
+          if (proxy.style.transform) {
+            proxy.style.transform = "";
+          }
+        } else if (geom) {
+          const svgX = (st.x / geom.scaleX).toFixed(2);
+          const svgY = (st.y / geom.scaleY).toFixed(2);
+          proxy.style.transform = `translate(${svgX}px, ${svgY}px) rotate(${st.rot.toFixed(3)}deg) scale(${st.scale.toFixed(4)})`;
         }
       }
 
@@ -657,52 +866,53 @@ export function HeroOpeningLayer({
         </span>
       </div>
 
-      {/* Kinetic Outlined NEHA Typography (Scroll outer -> Pointer parallax mid -> Individual SVG letter tweens) */}
+      {/* Kinetic Outlined NEHA Typography (Scroll outer -> Independent per-letter cursor <g> -> GSAP entrance <text>) */}
       <div
         ref={nehaScrollRef}
         aria-hidden="true"
         className="absolute inset-0 flex items-center justify-center will-change-[opacity,transform]"
       >
-        <div
-          ref={nehaParallaxRef}
-          className="flex h-full w-full items-center justify-center will-change-transform"
-        >
+        <div className="flex h-full w-full items-center justify-center">
           {/* Desktop SVG */}
           <svg
+            ref={desktopSvgRef}
             viewBox="0 0 1600 500"
-            className="hidden md:block w-[93vw] max-w-[1800px] overflow-visible drop-shadow-[0_1px_8px_rgba(11,11,11,0.5)]"
+            className="hidden md:block aspect-[16/5] w-[93vw] max-w-[1800px] overflow-visible drop-shadow-[0_1px_8px_rgba(11,11,11,0.5)]"
           >
             {(
               [
-                { ref: deskNRef, ch: "N", x: 185 },
-                { ref: deskERef, ch: "E", x: 605 },
-                { ref: deskHRef, ch: "H", x: 1015 },
-                { ref: deskARef, ch: "A", x: 1415 },
+                { proxyRef: deskNProxyRef, ref: deskNRef, ch: "N", x: 185 },
+                { proxyRef: deskEProxyRef, ref: deskERef, ch: "E", x: 605 },
+                { proxyRef: deskHProxyRef, ref: deskHRef, ch: "H", x: 1015 },
+                { proxyRef: deskAProxyRef, ref: deskARef, ch: "A", x: 1415 },
               ] as const
-            ).map(({ ref, ch, x }) => (
-              <text
+            ).map(({ proxyRef, ref, ch, x }) => (
+              <g
                 key={ch}
-                ref={ref}
-                x={x}
-                y="395"
-                textAnchor="middle"
-                fill="none"
-                stroke="#F4F0EA"
-                strokeOpacity="0.92"
-                strokeWidth="1.15"
-                vectorEffect="non-scaling-stroke"
-                style={{
-                  opacity: revealed ? undefined : 0,
-                  transformBox: "fill-box",
-                  transformOrigin: "center center",
-                  fontFamily:
-                    "var(--font-display), 'Playfair Display', Georgia, serif",
-                  fontSize: "430px",
-                  fontWeight: 400,
-                }}
+                ref={proxyRef}
+                className="[transform-box:fill-box] origin-center"
               >
-                {ch}
-              </text>
+                <text
+                  ref={ref}
+                  x={x}
+                  y="395"
+                  textAnchor="middle"
+                  fill="none"
+                  stroke="#F4F0EA"
+                  strokeOpacity="0.92"
+                  strokeWidth="1.15"
+                  vectorEffect="non-scaling-stroke"
+                  fontFamily="var(--font-display), 'Playfair Display', Georgia, serif"
+                  fontSize="430"
+                  fontWeight="400"
+                  className="[transform-box:fill-box] origin-center"
+                  style={{
+                    opacity: revealed ? undefined : 0,
+                  }}
+                >
+                  {ch}
+                </text>
+              </g>
             ))}
           </svg>
 
@@ -710,7 +920,7 @@ export function HeroOpeningLayer({
           <div className="md:hidden absolute inset-x-0 top-[53dvh] flex justify-center px-3">
             <svg
               viewBox="0 0 800 260"
-              className="w-[94vw] overflow-visible drop-shadow-[0_1px_6px_rgba(11,11,11,0.65)]"
+              className="aspect-[40/13] w-[94vw] overflow-visible drop-shadow-[0_1px_6px_rgba(11,11,11,0.65)]"
             >
               {(
                 [
@@ -731,14 +941,12 @@ export function HeroOpeningLayer({
                   strokeOpacity="0.90"
                   strokeWidth="1.05"
                   vectorEffect="non-scaling-stroke"
+                  fontFamily="var(--font-display), 'Playfair Display', Georgia, serif"
+                  fontSize="225"
+                  fontWeight="400"
+                  className="[transform-box:fill-box] origin-center"
                   style={{
                     opacity: revealed ? undefined : 0,
-                    transformBox: "fill-box",
-                    transformOrigin: "center center",
-                    fontFamily:
-                      "var(--font-display), 'Playfair Display', Georgia, serif",
-                    fontSize: "225px",
-                    fontWeight: 400,
                   }}
                 >
                   {ch}
@@ -758,7 +966,6 @@ export function HeroOpeningLayer({
           ref={sigClipDeskRef}
           style={{
             opacity: revealed ? undefined : 0,
-            clipPath: "inset(0 100% 0 0)",
           }}
           className="px-2 will-change-[clip-path,opacity]"
         >
@@ -789,7 +996,6 @@ export function HeroOpeningLayer({
           ref={sigClipMobRef}
           style={{
             opacity: revealed ? undefined : 0,
-            clipPath: "inset(0 100% 0 0)",
           }}
           className="px-2 will-change-[clip-path,opacity]"
         >

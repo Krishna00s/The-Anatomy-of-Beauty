@@ -35,6 +35,8 @@ export interface ScrollHeroSyncState {
   introHeightPx: number;
   maxScrollY: number;
   activeScene: SceneId;
+  /** Coordinated rAF timestamp (ms) shared from the engine clock. */
+  timestampMs?: number;
 }
 
 export function measureScrollMetrics(): {

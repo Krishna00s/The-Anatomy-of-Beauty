@@ -49,13 +49,13 @@ export function BrandLoader({
       setPhase("prepare");
     }, settleDelayMs);
 
-    // Subtle anticipation beat (~220ms) as NEHA MAKEOVER lifts & curtain seams align before parting
+    // Extended anticipation beat (~330ms, 1.5x) before curtains part cleanly
     const t2 = window.setTimeout(
       () => {
         setPhase("opening");
         onPanelsOpeningRef.current?.();
       },
-      settleDelayMs + (prefersReduced ? 20 : 220)
+      settleDelayMs + (prefersReduced ? 20 : 330)
     );
 
     const t3 = window.setTimeout(
@@ -63,7 +63,7 @@ export function BrandLoader({
         setPhase("done");
         onRevealCompleteRef.current?.();
       },
-      settleDelayMs + (prefersReduced ? 120 : 1060)
+      settleDelayMs + (prefersReduced ? 120 : 1590)
     );
 
     return () => {
@@ -85,11 +85,13 @@ export function BrandLoader({
     <div
       role="status"
       aria-label="Loading Neha Makeover experience"
-      className="fixed inset-0 z-40 overflow-hidden select-none"
+      className={`fixed inset-0 z-40 overflow-hidden select-none ${
+        isOpening ? "pointer-events-none" : ""
+      }`}
     >
       {/* Left split ivory curtain */}
       <div
-        className={`absolute inset-y-0 left-0 w-1/2 bg-[#F4F0EA] will-change-transform transition-transform duration-[800ms] ease-[cubic-bezier(0.77,0,0.175,1)] ${
+        className={`absolute inset-y-0 left-0 w-1/2 bg-[#F4F0EA] will-change-transform transition-transform duration-[1200ms] ease-[cubic-bezier(0.77,0,0.175,1)] ${
           isOpening ? "-translate-x-full" : "translate-x-0"
         } ${
           isPreparingOrOpening
@@ -100,7 +102,7 @@ export function BrandLoader({
 
       {/* Right split ivory curtain */}
       <div
-        className={`absolute inset-y-0 right-0 w-1/2 bg-[#F4F0EA] will-change-transform transition-transform duration-[800ms] ease-[cubic-bezier(0.77,0,0.175,1)] ${
+        className={`absolute inset-y-0 right-0 w-1/2 bg-[#F4F0EA] will-change-transform transition-transform duration-[1200ms] ease-[cubic-bezier(0.77,0,0.175,1)] ${
           isOpening ? "translate-x-full" : "translate-x-0"
         }`}
       />
@@ -108,20 +110,20 @@ export function BrandLoader({
       {/* Side hairline framing guides shown briefly in storyboard 02 -> 03 */}
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-y-0 left-[4vw] w-px bg-[#0B0B0B]/12 transition-opacity duration-300 ${
+        className={`pointer-events-none absolute inset-y-0 left-[4vw] w-px bg-[#0B0B0B]/12 transition-opacity duration-[450ms] ${
           phase === "prepare" ? "opacity-100" : "opacity-0"
         }`}
       />
       <div
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-y-0 right-[4vw] w-px bg-[#0B0B0B]/12 transition-opacity duration-300 ${
+        className={`pointer-events-none absolute inset-y-0 right-[4vw] w-px bg-[#0B0B0B]/12 transition-opacity duration-[450ms] ${
           phase === "prepare" ? "opacity-100" : "opacity-0"
         }`}
       />
 
       {/* Descending vertical hairline + Brand lockup + Progress (subtle anticipation before parting) */}
       <div
-        className={`pointer-events-none relative z-10 flex h-full w-full flex-col items-center justify-center px-6 transition-all duration-[220ms] ease-out ${
+        className={`pointer-events-none relative z-10 flex h-full w-full flex-col items-center justify-center px-6 transition-all duration-[330ms] ease-out ${
           isPreparingOrOpening
             ? "scale-[1.03] -translate-y-1 opacity-0"
             : "scale-100 translate-y-0 opacity-100"
@@ -130,29 +132,66 @@ export function BrandLoader({
         {/* Fine vertical line descending from the upper viewport edge */}
         <div
           aria-hidden="true"
-          className={`animate-loader-line absolute left-1/2 top-0 h-[25dvh] w-px -translate-x-1/2 bg-[#0B0B0B]/55 transition-transform duration-200 md:h-[27dvh] ${
+          className={`animate-loader-line absolute left-1/2 top-0 h-[25dvh] w-px -translate-x-1/2 bg-[#0B0B0B]/55 transition-transform duration-300 md:h-[27dvh] ${
             isPreparingOrOpening ? "scale-y-0" : "scale-y-100"
           }`}
         />
 
-        {/* Wordmark with delicate signature flourish stroke */}
+        {/* Wordmark with sweeping calligraphic deep burgundy signature stroke */}
         <div className="animate-loader-wordmark relative flex flex-col items-center text-center">
           <div className="relative">
             <h1 className="font-display text-[clamp(2.85rem,7vw,5.25rem)] font-normal leading-none tracking-[0.06em] text-[#0B0B0B]">
               NEHA
             </h1>
 
-            {/* Delicate sweeping bronze-nude signature accent */}
+            {/* Sweeping calligraphic burgundy (#681B27) pigment gesture with upper-right loop & tapered exit */}
             <svg
               aria-hidden="true"
-              viewBox="0 0 260 110"
-              className="pointer-events-none absolute -right-7 -top-4 h-[112px] w-[220px] md:-right-10 md:-top-5 md:h-[145px] md:w-[270px]"
+              viewBox="0 0 520 220"
+              className="pointer-events-none absolute left-1/2 top-1/2 h-[165px] w-[330px] -translate-x-1/2 -translate-y-[47%] overflow-visible md:h-[200px] md:w-[420px]"
               fill="none"
             >
+              <defs>
+                <linearGradient
+                  id="loader-burgundy-stroke"
+                  x1="60"
+                  y1="170"
+                  x2="465"
+                  y2="25"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stopColor="#681B27" stopOpacity="0.34" />
+                  <stop offset="22%" stopColor="#681B27" stopOpacity="0.88" />
+                  <stop offset="78%" stopColor="#681B27" stopOpacity="0.92" />
+                  <stop offset="100%" stopColor="#681B27" stopOpacity="0.45" />
+                </linearGradient>
+                <linearGradient
+                  id="loader-burgundy-body"
+                  x1="90"
+                  y1="150"
+                  x2="455"
+                  y2="35"
+                  gradientUnits="userSpaceOnUse"
+                >
+                  <stop offset="0%" stopColor="#681B27" stopOpacity="0" />
+                  <stop offset="25%" stopColor="#681B27" stopOpacity="0.46" />
+                  <stop offset="75%" stopColor="#681B27" stopOpacity="0.48" />
+                  <stop offset="100%" stopColor="#681B27" stopOpacity="0" />
+                </linearGradient>
+              </defs>
               <path
-                d="M 105 30 C 165 4, 232 2, 224 22 C 216 42, 134 74, 82 98"
-                stroke="#B69A70"
-                strokeWidth="1.25"
+                d="M 62 166 C 164 134, 318 42, 432 22 C 476 14, 486 42, 438 72 C 392 101, 316 148, 224 198"
+                pathLength={100}
+                stroke="url(#loader-burgundy-stroke)"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+                className="animate-loader-stroke"
+              />
+              <path
+                d="M 62 166 C 164 134, 318 42, 432 22 C 476 14, 486 42, 438 72 C 392 101, 316 148, 224 198"
+                pathLength={100}
+                stroke="url(#loader-burgundy-body)"
+                strokeWidth="2.05"
                 strokeLinecap="round"
                 className="animate-loader-stroke"
               />

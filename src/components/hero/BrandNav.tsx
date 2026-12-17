@@ -29,9 +29,9 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
   return (
     <>
       <header
-        className={`pointer-events-none fixed inset-x-0 top-0 z-30 transition-all duration-500 ease-out ${
+        className={`pointer-events-none fixed inset-x-0 top-0 z-30 transition-all duration-[750ms] ease-out motion-reduce:delay-0 motion-reduce:duration-150 ${
           visible
-            ? "delay-[740ms] translate-y-0 opacity-100"
+            ? "delay-[1110ms] translate-y-0 opacity-100"
             : "-translate-y-2 opacity-0"
         }`}
       >
