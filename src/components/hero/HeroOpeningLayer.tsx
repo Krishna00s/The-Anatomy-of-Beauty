@@ -158,6 +158,9 @@ export function HeroOpeningLayer({
   const entranceTlRef = useRef<gsap.core.Timeline | null>(null);
   const entranceSettledRef = useRef(false);
   const inViewportRef = useRef(true);
+  const needsRemeasureRef = useRef(false);
+  const measureDesktopLettersRef = useRef<() => void>(() => {});
+  const scheduleMotionRef = useRef<() => void>(() => {});
   const rafIdRef = useRef<number | null>(null);
   const lastTickAtRef = useRef(0);
   const pointerTargetRef = useRef({ nx: 0, ny: 0 });
@@ -237,7 +240,7 @@ export function HeroOpeningLayer({
     // Baseline guarantee: all desktop & mobile targets rest cleanly visible even if GSAP is skipped or fails.
     snapAllToRest();
 
-    if (prefersReduced) {
+    if (prefersReduced || document.hidden) {
       entranceSettledRef.current = true;
       queueMicrotask(() => setEntranceSettled(true));
       return;
@@ -249,6 +252,9 @@ export function HeroOpeningLayer({
         onComplete: () => {
           entranceSettledRef.current = true;
           setEntranceSettled(true);
+          if (pointerCoordsRef.current.active) {
+            scheduleMotionRef.current();
+          }
         },
       });
       entranceTlRef.current = tl;
@@ -455,10 +461,20 @@ export function HeroOpeningLayer({
       const svg = desktopSvgRef.current;
       if (!svg || window.innerWidth < 768) {
         letterGeometryRef.current = null;
+        needsRemeasureRef.current = false;
+        return;
+      }
+      if (scrollProgressRef.current > 0.002) {
+        needsRemeasureRef.current = true;
         return;
       }
       const svgRect = svg.getBoundingClientRect();
       if (svgRect.width <= 0 || svgRect.height <= 0) return;
+
+      // Express SVG bounds in resting hero section space so offscreen scroll resizes never poison hover bounds
+      const rootRect = rootRef.current?.getBoundingClientRect();
+      const svgLeft = rootRect ? svgRect.left - rootRect.left : svgRect.left;
+      const svgTop = rootRect ? svgRect.top - rootRect.top : svgRect.top;
 
       const scaleX = svgRect.width / DESK_SVG_WIDTH;
       const scaleY = svgRect.height / DESK_SVG_HEIGHT;
@@ -466,8 +482,8 @@ export function HeroOpeningLayer({
       const centers = PRIYANKA_LETTERS.map((spec, idx) => {
         const textEl = deskLetterRefs.current[idx];
         if (!textEl) {
-          const cx = svgRect.left + spec.deskX * scaleX;
-          const cy = svgRect.top + DESK_SVG_HEIGHT * 0.5 * scaleY;
+          const cx = svgLeft + spec.deskX * scaleX;
+          const cy = svgTop + DESK_SVG_HEIGHT * 0.5 * scaleY;
           return {
             cx,
             cy,
@@ -478,9 +494,9 @@ export function HeroOpeningLayer({
           };
         }
         const bbox = textEl.getBBox();
-        const left = svgRect.left + bbox.x * scaleX;
+        const left = svgLeft + bbox.x * scaleX;
         const right = left + bbox.width * scaleX;
-        const top = svgRect.top + bbox.y * scaleY;
+        const top = svgTop + bbox.y * scaleY;
         const bottom = top + bbox.height * scaleY;
         return {
           cx: left + bbox.width * 0.5 * scaleX,
@@ -514,8 +530,10 @@ export function HeroOpeningLayer({
         wordBounds,
         centers,
       };
+      needsRemeasureRef.current = false;
     };
 
+    measureDesktopLettersRef.current = measureDesktopLetters;
     measureDesktopLetters();
 
     let active = true;
@@ -774,6 +792,10 @@ export function HeroOpeningLayer({
     }
   }, []);
 
+  useEffect(() => {
+    scheduleMotionRef.current = scheduleMotionLoop;
+  }, [scheduleMotionLoop]);
+
   // Pause portrait rotation and pointer effects cleanly when hero leaves the viewport
   useEffect(() => {
     const el = rootRef.current;
@@ -800,15 +822,16 @@ export function HeroOpeningLayer({
   // Restrained desktop fine-pointer tracking (disabled on touch devices & reduced motion)
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const isFine =
-      window.matchMedia("(hover: hover) and (pointer: fine)").matches &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    finePointerRef.current = isFine;
-    if (!isFine) return;
+    const fineMq = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    const syncFinePointer = () => {
+      finePointerRef.current = fineMq.matches && !reducedMq.matches;
+    };
+    syncFinePointer();
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse") return;
-      if (!entranceSettledRef.current || !inViewportRef.current) return;
+      if (e.pointerType !== "mouse" || !finePointerRef.current) return;
       pointerCoordsRef.current.x = e.clientX;
       pointerCoordsRef.current.y = e.clientY;
       pointerCoordsRef.current.active = true;
@@ -816,7 +839,13 @@ export function HeroOpeningLayer({
       const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
       pointerTargetRef.current.nx = Math.max(-1, Math.min(1, nx));
       pointerTargetRef.current.ny = Math.max(-1, Math.min(1, ny));
-      scheduleMotionLoop();
+      if (
+        entranceSettledRef.current &&
+        inViewportRef.current &&
+        scrollProgressRef.current <= 0.02
+      ) {
+        scheduleMotionLoop();
+      }
     };
 
     const onPointerLeave = () => {
@@ -826,11 +855,53 @@ export function HeroOpeningLayer({
       scheduleMotionLoop();
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (entranceTlRef.current && !entranceSettledRef.current) {
+          entranceTlRef.current.progress(1);
+        }
+        if (rafIdRef.current !== null) {
+          window.cancelAnimationFrame(rafIdRef.current);
+          rafIdRef.current = null;
+        }
+        lastTickAtRef.current = 0;
+        pointerCoordsRef.current.active = false;
+        wordWaveRef.current.hovered = false;
+        return;
+      }
+
+      syncFinePointer();
+      lastTickAtRef.current = 0;
+      if (rootRef.current) {
+        const rect = rootRef.current.getBoundingClientRect();
+        const visible = rect.bottom > 40 && rect.top < window.innerHeight - 40;
+        inViewportRef.current = visible;
+        setInViewport(visible);
+      }
+      if (scrollProgressRef.current <= 0.002) {
+        measureDesktopLettersRef.current();
+      }
+      const hasResidualState =
+        wordWaveRef.current.progress > 0 ||
+        letterFillProgressRef.current.some((v) => v > 0) ||
+        Boolean(portraitParallaxRef.current?.style.transform) ||
+        deskLetterProxyRefs.current.some((el) => Boolean(el?.style.transform));
+      if (hasResidualState) {
+        scheduleMotionLoop();
+      }
+    };
+
+    fineMq.addEventListener("change", syncFinePointer);
+    reducedMq.addEventListener("change", syncFinePointer);
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     document.addEventListener("mouseleave", onPointerLeave, { passive: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
+      fineMq.removeEventListener("change", syncFinePointer);
+      reducedMq.removeEventListener("change", syncFinePointer);
       window.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("mouseleave", onPointerLeave);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
@@ -872,6 +943,13 @@ export function HeroOpeningLayer({
         pointerTargetRef.current.ny = 0;
         scheduleMotionLoop();
       } else if (p <= 0.002 && prevP > 0.002) {
+        if (window.scrollY <= 10) {
+          inViewportRef.current = true;
+          setInViewport(true);
+        }
+        if (needsRemeasureRef.current) {
+          measureDesktopLettersRef.current();
+        }
         scheduleMotionLoop();
       }
 

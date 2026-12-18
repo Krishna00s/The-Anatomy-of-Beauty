@@ -1,7 +1,7 @@
 "use client";
 
 import gsap from "gsap";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface EditorialChaptersSectionProps {
   /** Zero-based index of the active full-screen section across the page. */
@@ -69,9 +69,10 @@ export function EditorialChaptersSection({
   const lineRefs = useRef<(HTMLSpanElement | null)[][]>([[], [], []]);
   const prevActiveRef = useRef<number>(activeSectionIndex);
   const entranceTlRef = useRef<gsap.core.Timeline | null>(null);
+  const hasExitProgressRef = useRef(false);
 
-  // Staggered zoomed-in left arrival when entering from Landing Hero (exit 1 <-> 2 is owned solely by registerPanelsUpdater)
-  useEffect(() => {
+  // Pre-paint deterministic initial-state locking & zoomed-in left arrival
+  useLayoutEffect(() => {
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -87,25 +88,52 @@ export function EditorialChaptersSection({
 
     if (prefersReduced) {
       entranceTlRef.current?.kill();
+      entranceTlRef.current = null;
       gsap.set([...panels, ...imgs, ...allLines], {
-        clearProps: "transform,opacity",
+        clearProps: "transform,opacity,visibility",
         opacity: 1,
       });
       return;
     }
 
-    // Hero (0) -> Eyes & Complexion (1), or direct mount/nav from 0 or 3 -> 1
+    // While waiting on Hero (index 0), hold all 3 panels synchronously in their off-left, 120%-zoomed entrance starting state
+    // so zero frame of the completed final composition can ever paint prior to arrival.
+    if (activeSectionIndex === 0) {
+      entranceTlRef.current?.kill();
+      entranceTlRef.current = null;
+      gsap.set(panels, {
+        xPercent: -108,
+        yPercent: 0,
+        opacity: 0,
+        visibility: "hidden",
+      });
+      gsap.set(imgs, { scale: 1.2 });
+      gsap.set(allLines, { yPercent: 105, y: 12, opacity: 0 });
+      return;
+    }
+
+    // Hero (0) or Closing (3) -> Eyes & Complexion (1) (1 <-> 2 is owned exclusively by registerPanelsUpdater)
     if (activeSectionIndex === 1 && prevIdx !== 2) {
       entranceTlRef.current?.kill();
+
+      // Synchronously enforce starting state before timeline begins (prevents any intermediate paint)
+      gsap.set(panels, {
+        xPercent: -108,
+        yPercent: 0,
+        opacity: 0,
+        visibility: "visible",
+      });
+      gsap.set(imgs, { scale: 1.2 });
+      gsap.set(allLines, { yPercent: 105, y: 12, opacity: 0 });
+
       const tl = gsap.timeline();
       entranceTlRef.current = tl;
 
-      const baseDelay = prevIdx === 0 ? 0.18 : 0.04;
+      const baseDelay = prevIdx === 0 ? 0.14 : 0.02;
 
-      // Panels travel horizontally from left while images start at 120% and settle to 100% in exact lockstep
-      tl.fromTo(
+      // Panels travel from left while images smoothly scale down 120% -> 100% in exact lockstep
+      tl.to(
         panels,
-        { xPercent: -108, yPercent: 0, opacity: 0.14 },
         {
           xPercent: 0,
           yPercent: 0,
@@ -116,9 +144,8 @@ export function EditorialChaptersSection({
           force3D: true,
         },
         baseDelay
-      ).fromTo(
+      ).to(
         imgs,
-        { scale: 1.2 },
         {
           scale: 1,
           duration: 1.38,
@@ -133,9 +160,8 @@ export function EditorialChaptersSection({
       EDITORIAL_PANELS.forEach((_, pIdx) => {
         const panelLines = (lineRefs.current[pIdx] || []).filter(Boolean);
         if (panelLines.length === 0) return;
-        tl.fromTo(
+        tl.to(
           panelLines,
-          { yPercent: 105, y: 12, opacity: 0 },
           {
             yPercent: 0,
             y: 0,
@@ -144,7 +170,7 @@ export function EditorialChaptersSection({
             stagger: 0.09,
             ease: "power3.out",
           },
-          baseDelay + 0.86 + pIdx * 0.2
+          baseDelay + 0.84 + pIdx * 0.2
         );
       });
 
@@ -152,17 +178,9 @@ export function EditorialChaptersSection({
         tl.kill();
       };
     }
-
-    if (activeSectionIndex === 0) {
-      entranceTlRef.current?.kill();
-      gsap.set([...panels, ...imgs, ...allLines], {
-        clearProps: "transform,opacity",
-        opacity: 1,
-      });
-    }
   }, [activeSectionIndex]);
 
-  // Imperative 3-layer sequential exit/restore driver (e = 0 settled -> e = 1 all 3 panels lifted cleanly away)
+  // Imperative 3-layer overlapping upward exit / reverse restore driver (e = 0 settled -> e = 1 lifted cleanly away)
   useEffect(() => {
     if (!registerPanelsUpdater) return;
 
@@ -172,12 +190,13 @@ export function EditorialChaptersSection({
         typeof window !== "undefined" && window.innerWidth < 768;
 
       if (e > 0.001) {
+        hasExitProgressRef.current = true;
         entranceTlRef.current?.kill();
         entranceTlRef.current = null;
       }
 
       // Overlapping upward cascade:
-      // Panel 1 leads [0.00..0.72] -> reaches ~10% up before Panel 2 joins [0.13..0.85] -> reaches ~5% up before Panel 3 joins [0.22..0.94]
+      // Panel 1 leads [0.00..0.72] -> ~10% up before Panel 2 joins [0.13..0.85] -> ~5% up before Panel 3 joins [0.22..0.94]
       const windows: readonly [number, number][] = [
         [0.0, 0.72],
         [0.13, 0.85],
@@ -191,6 +210,9 @@ export function EditorialChaptersSection({
         if (!panel) continue;
 
         if (e <= 0.001) {
+          // Never wipe pre-staged entrance transforms on mount; only restore after an active exit
+          if (!hasExitProgressRef.current) continue;
+          panel.style.visibility = "visible";
           panel.style.transform = "";
           panel.style.opacity = "";
           if (img) img.style.transform = "";
@@ -209,7 +231,7 @@ export function EditorialChaptersSection({
         const yPct = -(localT * travelPct);
         const fade = 1 - smoother(range(localT, 0.78, 1.0));
 
-        // Image and typography rise strictly together as one cohesive panel layer
+        panel.style.visibility = fade <= 0.002 ? "hidden" : "visible";
         panel.style.transform = `translate3d(0, ${yPct.toFixed(2)}%, 0)`;
         panel.style.opacity = String(fade);
 
@@ -222,6 +244,10 @@ export function EditorialChaptersSection({
             line.style.transform = "";
           }
         }
+      }
+
+      if (e <= 0.001) {
+        hasExitProgressRef.current = false;
       }
     };
 
@@ -247,7 +273,7 @@ export function EditorialChaptersSection({
             style={{ zIndex: 30 - pIdx * 10 }}
             className="relative h-full w-full overflow-hidden border-b border-[#F4F0EA]/8 bg-[#0B0B0B] last:border-b-0 will-change-[transform,opacity] md:border-b-0 md:border-r md:last:border-r-0"
           >
-            {/* Panel Portrait (responsive focal point + zoomed-in entrance scale settlement) */}
+            {/* Panel Portrait (responsive focal point + 120% -> 100% scale settlement) */}
             <img
               ref={(el) => {
                 imgRefs.current[pIdx] = el;

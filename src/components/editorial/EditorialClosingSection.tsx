@@ -1,7 +1,7 @@
 "use client";
 
 import gsap from "gsap";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 export interface EditorialClosingSectionProps {
   /** True when the Closing chapter is active in viewport. */
@@ -16,7 +16,7 @@ export function EditorialClosingSection({
 }: EditorialClosingSectionProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = sectionRef.current;
     if (!el) return;
 
@@ -27,41 +27,51 @@ export function EditorialClosingSection({
     const floral = el.querySelector<HTMLElement>("[data-closing-floral]");
     const copy = el.querySelector<HTMLElement>("[data-closing-copy]");
     const cta = el.querySelector<HTMLElement>("[data-closing-cta]");
+    const targets = [floral, copy, cta].filter(Boolean) as HTMLElement[];
 
     if (prefersReduced) {
-      gsap.set([floral, copy, cta].filter(Boolean), {
+      gsap.killTweensOf(targets);
+      gsap.set(targets, {
         clearProps: "transform,opacity",
         opacity: 1,
       });
       return;
     }
 
-    if (!isActive) return;
+    if (!isActive) {
+      gsap.killTweensOf(targets);
+      if (floral) gsap.set(floral, { scale: 1.07, opacity: 0 });
+      if (copy) gsap.set(copy, { y: 18, opacity: 0 });
+      if (cta) gsap.set(cta, { y: 14, opacity: 0 });
+      return;
+    }
+
+    gsap.killTweensOf(targets);
+    if (floral) gsap.set(floral, { scale: 1.07, opacity: 0 });
+    if (copy) gsap.set(copy, { y: 18, opacity: 0 });
+    if (cta) gsap.set(cta, { y: 14, opacity: 0 });
 
     const tl = gsap.timeline();
 
     if (floral) {
-      tl.fromTo(
+      tl.to(
         floral,
-        { scale: 1.07, opacity: 0.45 },
-        { scale: 1, opacity: 0.72, duration: 1.35, ease: "power2.out" },
+        { scale: 1, opacity: 0.64, duration: 1.35, ease: "power2.out" },
         0.04
       );
     }
 
     if (copy) {
-      tl.fromTo(
+      tl.to(
         copy,
-        { y: 18, opacity: 0 },
         { y: 0, opacity: 1, duration: 0.9, ease: "power3.out" },
         0.2
       );
     }
 
     if (cta) {
-      tl.fromTo(
+      tl.to(
         cta,
-        { y: 14, opacity: 0 },
         { y: 0, opacity: 1, duration: 0.8, ease: "power3.out" },
         0.38
       );
@@ -102,7 +112,7 @@ export function EditorialClosingSection({
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B0B0B] via-[#0B0B0B]/62 via-48% to-[#0B0B0B]/78" />
       </div>
 
-      {/* Centered Small Editorial Statement + Refined Pill CTA (matches frame_015) */}
+      {/* Centered Small Editorial Statement + Refined Pill CTA */}
       <div className="relative z-10 mx-auto -mt-8 flex max-w-xl flex-col items-center text-center md:-mt-10">
         <p
           data-closing-copy="true"

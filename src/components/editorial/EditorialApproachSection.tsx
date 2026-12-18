@@ -1,10 +1,10 @@
 "use client";
 
 import gsap from "gsap";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 export interface EditorialApproachSectionProps {
-  /** True when Composition 2 is active in viewport. */
+  /** True only after Eyes & Complexion has completely exited and this composition is active. */
   isActive: boolean;
 }
 
@@ -40,49 +40,89 @@ export function EditorialApproachSection({
   isActive,
 }: EditorialApproachSectionProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
+  const watermarkRef = useRef<HTMLDivElement | null>(null);
   const spineRef = useRef<HTMLDivElement | null>(null);
+  const mobileSpineRef = useRef<HTMLDivElement | null>(null);
   const nodeRefs = useRef<(HTMLSpanElement | null)[]>([]);
+  const mobileNodeRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const blockRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const mobileBlockRefs = useRef<(HTMLElement | null)[]>([]);
 
-  useEffect(() => {
+  // Pre-paint deterministic initial-state locking & sequential reveal
+  useLayoutEffect(() => {
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const spine = spineRef.current;
-    const nodes = nodeRefs.current.filter(Boolean) as HTMLSpanElement[];
-    const blocks = blockRefs.current.filter(Boolean) as HTMLDivElement[];
+    const watermark = watermarkRef.current;
+    const spines = [spineRef.current, mobileSpineRef.current].filter(
+      Boolean
+    ) as HTMLElement[];
+    const nodes = [
+      ...nodeRefs.current,
+      ...mobileNodeRefs.current,
+    ].filter(Boolean) as HTMLElement[];
+    const blocks = [
+      ...blockRefs.current,
+      ...mobileBlockRefs.current,
+    ].filter(Boolean) as HTMLElement[];
+
+    const allTargets = [watermark, ...spines, ...nodes, ...blocks].filter(
+      Boolean
+    ) as HTMLElement[];
 
     if (prefersReduced) {
-      gsap.set([spine, ...nodes, ...blocks].filter(Boolean), {
+      gsap.set(allTargets, {
         clearProps: "transform,opacity",
         opacity: 1,
       });
       return;
     }
 
-    if (!isActive) return;
+    // Hold all Editorial Craft elements synchronously concealed before entering from Chapter 01
+    // so nothing flashes prior to the 3 panels completing their upward exit.
+    if (!isActive) {
+      gsap.killTweensOf(allTargets);
+      if (watermark) gsap.set(watermark, { opacity: 0 });
+      if (spines.length > 0) gsap.set(spines, { scaleY: 0, opacity: 0 });
+      if (nodes.length > 0) gsap.set(nodes, { scale: 0, opacity: 0 });
+      if (blocks.length > 0) gsap.set(blocks, { y: 24, opacity: 0 });
+      return;
+    }
+
+    // Active: synchronously start from exact initial state and reveal sequentially
+    gsap.killTweensOf(allTargets);
+    if (watermark) gsap.set(watermark, { opacity: 0 });
+    if (spines.length > 0) gsap.set(spines, { scaleY: 0, opacity: 0 });
+    if (nodes.length > 0) gsap.set(nodes, { scale: 0, opacity: 0 });
+    if (blocks.length > 0) gsap.set(blocks, { y: 24, opacity: 0 });
 
     const tl = gsap.timeline();
 
-    if (spine) {
-      tl.fromTo(
-        spine,
-        { scaleY: 0, opacity: 0 },
+    if (watermark) {
+      tl.to(
+        watermark,
+        { opacity: 1, duration: 1.0, ease: "power2.out" },
+        0.04
+      );
+    }
+
+    if (spines.length > 0) {
+      tl.to(
+        spines,
         {
           scaleY: 1,
           opacity: 1,
           duration: 0.92,
           ease: "power3.out",
         },
-        0.08
+        0.06
       );
     }
 
     if (nodes.length > 0) {
-      tl.fromTo(
+      tl.to(
         nodes,
-        { scale: 0, opacity: 0 },
         {
           scale: 1,
           opacity: 1,
@@ -90,14 +130,13 @@ export function EditorialApproachSection({
           stagger: 0.14,
           ease: "back.out(1.6)",
         },
-        0.22
+        0.2
       );
     }
 
     if (blocks.length > 0) {
-      tl.fromTo(
+      tl.to(
         blocks,
-        { y: 24, opacity: 0 },
         {
           y: 0,
           opacity: 1,
@@ -105,7 +144,7 @@ export function EditorialApproachSection({
           stagger: 0.15,
           ease: "power3.out",
         },
-        0.26
+        0.24
       );
     }
 
@@ -124,15 +163,16 @@ export function EditorialApproachSection({
     >
       {/* Subtle monumental watermark anchoring deep charcoal negative space */}
       <div
+        ref={watermarkRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden select-none"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden select-none will-change-[opacity]"
       >
         <span className="font-display text-[clamp(7rem,22vw,20rem)] font-normal uppercase leading-none tracking-[0.14em] text-[#F4F0EA]/[0.024]">
           CRAFT
         </span>
       </div>
 
-      {/* Desktop Composition — Center Vertical Hairline Spine + Alternating Asymmetric Columns (matches frame_011) */}
+      {/* Desktop Composition — Center Vertical Hairline Spine + Alternating Asymmetric Columns */}
       <div className="relative z-10 mx-auto hidden h-[64dvh] w-full max-w-[1180px] flex-col justify-between px-12 md:flex">
         {/* Continuous Vertical Center Spine */}
         <div
@@ -199,12 +239,26 @@ export function EditorialApproachSection({
 
       {/* Mobile Art-Directed Layout — Left Hairline Spine + Spacious Single Column inside 100svh */}
       <div className="relative z-10 mx-auto w-full px-6 md:hidden">
-        <div className="relative border-l border-[#F4F0EA]/18 pl-6 space-y-8">
-          {EDITORIAL_BLOCKS.map((item) => (
-            <article key={item.code} className="relative">
+        <div className="relative pl-6 space-y-8">
+          <div
+            ref={mobileSpineRef}
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 top-0 bottom-0 w-px origin-top bg-[#F4F0EA]/18"
+          />
+          {EDITORIAL_BLOCKS.map((item, idx) => (
+            <article
+              key={item.code}
+              ref={(el) => {
+                mobileBlockRefs.current[idx] = el;
+              }}
+              className="relative will-change-transform"
+            >
               <span
+                ref={(el) => {
+                  mobileNodeRefs.current[idx] = el;
+                }}
                 aria-hidden="true"
-                className="absolute -left-[27.5px] top-1.5 h-1.5 w-1.5 rounded-full bg-[#B69A70]"
+                className="absolute -left-[27px] top-1.5 h-1.5 w-1.5 rounded-full bg-[#B69A70]"
               />
               <h2 className="font-sans text-[9.5px] font-medium uppercase tracking-[0.32em] text-[#B69A70]">
                 {item.code} · {item.heading}

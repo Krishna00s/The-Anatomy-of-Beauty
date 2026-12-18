@@ -107,6 +107,25 @@ export function LandingExperience() {
     };
   }, []);
 
+  // Warm-decode the 3 panel portraits quietly after Hero reveals so Panel 1-3 slides never stall on image decoding
+  useEffect(() => {
+    if (!heroRevealed || typeof window === "undefined") return;
+    let active = true;
+    const warmImgs = HERO_STILLS.slice(1).map((still) => {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = still.src;
+      if (typeof img.decode === "function") {
+        void img.decode().catch(() => {});
+      }
+      return img;
+    });
+    return () => {
+      active = false;
+      if (!active) warmImgs.length = 0;
+    };
+  }, [heroRevealed]);
+
   const getSectionElements = useCallback((): HTMLElement[] => {
     const main = mainRef.current;
     if (!main) return [];
@@ -294,7 +313,7 @@ export function LandingExperience() {
         onComplete: () => {
           if (direction === "forward") {
             commitEditorial();
-            panelsUpdaterRef.current?.(0);
+            panelsUpdaterRef.current?.(1);
             updateScrollbarThumb(secondFrac);
           } else {
             panelsUpdaterRef.current?.(0);
@@ -409,7 +428,6 @@ export function LandingExperience() {
   const registerPanelsUpdater = useCallback(
     (fn: (progress: number) => void) => {
       panelsUpdaterRef.current = fn;
-      fn(0);
       return () => {
         if (panelsUpdaterRef.current === fn) {
           panelsUpdaterRef.current = null;
