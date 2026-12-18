@@ -1,8 +1,7 @@
 "use client";
 
 import gsap from "gsap";
-import { useEffect, useRef, useState } from "react";
-import type { ScrollHeroSyncState } from "@/engine/timeline/scrollTimeline";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface HeroStillSpec {
   id: string;
@@ -11,6 +10,9 @@ export interface HeroStillSpec {
   alt: string;
   desktopObjectPos: string;
   mobileObjectPos: string;
+  /** CSS transform-origin percentages keeping face & makeup centered during scroll zoom. */
+  desktopZoomOrigin: string;
+  mobileZoomOrigin: string;
   /** Percentage across the desktop portrait box where the right alpha fade to #0B0B0B starts (keeps faces 100% un-darkened). */
   desktopMaskStartPct: number;
   desktopMaskEndPct: number;
@@ -24,6 +26,8 @@ export const HERO_STILLS: readonly HeroStillSpec[] = [
     alt: "Cocktail makeup look in sequined champagne attire holding the edge of the darkness",
     desktopObjectPos: "0% 5%",
     mobileObjectPos: "18% 4%",
+    desktopZoomOrigin: "24% 28%",
+    mobileZoomOrigin: "45% 27%",
     desktopMaskStartPct: 68,
     desktopMaskEndPct: 95,
   },
@@ -34,6 +38,8 @@ export const HERO_STILLS: readonly HeroStillSpec[] = [
     alt: "Traditional bridal makeup look with bold crimson lip, kundan choker, and jhumka",
     desktopObjectPos: "8% 4%",
     mobileObjectPos: "20% 4%",
+    desktopZoomOrigin: "27% 25%",
+    mobileZoomOrigin: "46% 26%",
     desktopMaskStartPct: 72,
     desktopMaskEndPct: 98,
   },
@@ -44,6 +50,8 @@ export const HERO_STILLS: readonly HeroStillSpec[] = [
     alt: "Editorial makeup look featuring winged kohl eyeliner, berry lip, and red roses",
     desktopObjectPos: "50% 6%",
     mobileObjectPos: "32% 4%",
+    desktopZoomOrigin: "29% 25%",
+    mobileZoomOrigin: "48% 26%",
     desktopMaskStartPct: 78,
     desktopMaskEndPct: 99,
   },
@@ -54,6 +62,8 @@ export const HERO_STILLS: readonly HeroStillSpec[] = [
     alt: "Reception makeup look in black sequined gown with smoky eye and deep berry lip",
     desktopObjectPos: "12% 4%",
     mobileObjectPos: "22% 4%",
+    desktopZoomOrigin: "26% 25%",
+    mobileZoomOrigin: "45% 26%",
     desktopMaskStartPct: 70,
     desktopMaskEndPct: 97,
   },
@@ -62,10 +72,10 @@ export const HERO_STILLS: readonly HeroStillSpec[] = [
 export interface HeroOpeningLayerProps {
   /** True once ivory loader panels begin parting horizontally. */
   revealed: boolean;
-  /** Live sync ref emitter updated by the single rAF loop (zero React re-renders per scroll frame). */
-  registerHeroUpdater: (fn: (state: ScrollHeroSyncState) => void) => () => void;
-  /** Smoothly scrolls into The Anatomy of Beauty opening frame. */
-  onEnterCinematic?: () => void;
+  /** Advances cleanly to Chapter 01 when the hero scroll chevron is clicked. */
+  onAdvanceSection?: () => void;
+  /** Registers imperative scroll-progress callback (0..1 across hero intro travel) for 60/120fps rAF updates without React re-renders. */
+  registerHeroUpdater?: (fn: (progress: number) => void) => () => void;
 }
 
 const ROTATION_INTERVAL_MS = 4600;
@@ -97,27 +107,29 @@ function range(u: number, start: number, end: number): number {
 
 function smooth(t: number): number {
   const c = clamp01(t);
-  return c * c * (3 - 2 * c);
+  return c * c * c * (c * (c * 6 - 15) + 10);
 }
 
 export function HeroOpeningLayer({
   revealed,
+  onAdvanceSection,
   registerHeroUpdater,
-  onEnterCinematic,
 }: HeroOpeningLayerProps) {
-  // Scroll-controlled outer wrappers (never touched by GSAP entrance tweens)
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const veilRef = useRef<HTMLDivElement | null>(null);
+  const rootRef = useRef<HTMLElement | null>(null);
+
+  // Outer transition progress stage driver (strictly decoupled from pointer & GSAP entrance transforms)
+  const blackStageBackdropRef = useRef<HTMLDivElement | null>(null);
   const portraitScrollRef = useRef<HTMLDivElement | null>(null);
   const heroTitleScrollRef = useRef<HTMLDivElement | null>(null);
   const metaDesktopScrollRef = useRef<HTMLDivElement | null>(null);
   const metaMobileScrollRef = useRef<HTMLDivElement | null>(null);
   const leftLabelScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollCueScrollRef = useRef<HTMLButtonElement | null>(null);
-  const titleWrapRef = useRef<HTMLDivElement | null>(null);
-  const frameLinesRef = useRef<HTMLDivElement | null>(null);
+  const quoteWrapRef = useRef<HTMLDivElement | null>(null);
+  const scrollProgressRef = useRef(0);
+  const activeStillRef = useRef<HeroStillSpec>(HERO_STILLS[0]);
 
-  // Pointer-parallax intermediate wrappers (desktop fine-pointer only in settled State A)
+  // Pointer-parallax & hover interaction wrappers (desktop fine-pointer only)
   const portraitParallaxRef = useRef<HTMLDivElement | null>(null);
   const desktopSvgRef = useRef<SVGSVGElement | null>(null);
   const deskLetterProxyRefs = useRef<(SVGGElement | null)[]>([]);
@@ -145,8 +157,8 @@ export function HeroOpeningLayer({
 
   const entranceTlRef = useRef<gsap.core.Timeline | null>(null);
   const entranceSettledRef = useRef(false);
-  const scrollLockRef = useRef(false);
-  const introProgressRef = useRef(0);
+  const inViewportRef = useRef(true);
+  const rafIdRef = useRef<number | null>(null);
   const lastTickAtRef = useRef(0);
   const pointerTargetRef = useRef({ nx: 0, ny: 0 });
   const pointerCurrentRef = useRef({ nx: 0, ny: 0 });
@@ -175,7 +187,7 @@ export function HeroOpeningLayer({
   const finePointerRef = useRef(false);
 
   const [entranceSettled, setEntranceSettled] = useState(false);
-  const [idleActive, setIdleActive] = useState(true);
+  const [inViewport, setInViewport] = useState(true);
   const [activeIndex, setActiveIndex] = useState(0);
   const [prevIndex, setPrevIndex] = useState<number | null>(null);
   const [incomingReady, setIncomingReady] = useState(false);
@@ -225,9 +237,9 @@ export function HeroOpeningLayer({
     // Baseline guarantee: all desktop & mobile targets rest cleanly visible even if GSAP is skipped or fails.
     snapAllToRest();
 
-    if (prefersReduced || scrollLockRef.current) {
+    if (prefersReduced) {
       entranceSettledRef.current = true;
-      setEntranceSettled(true);
+      queueMicrotask(() => setEntranceSettled(true));
       return;
     }
 
@@ -377,16 +389,16 @@ export function HeroOpeningLayer({
 
   // Lazy preload ONLY the next upcoming photograph strictly after entrance settles
   useEffect(() => {
-    if (!entranceSettled || !idleActive) return;
+    if (!entranceSettled || !inViewport) return;
     const nextIdx = (activeIndex + 1) % HERO_STILLS.length;
     const img = new Image();
     img.decoding = "async";
     img.src = HERO_STILLS[nextIdx].src;
-  }, [entranceSettled, idleActive, activeIndex]);
+  }, [entranceSettled, inViewport, activeIndex]);
 
-  // Sequential portrait rotation (~4.6s per look), pausing on scroll or tab hidden
+  // Sequential portrait rotation (~4.6s per look), pausing when offscreen or tab hidden
   useEffect(() => {
-    if (!entranceSettled || !idleActive) return;
+    if (!entranceSettled || !inViewport) return;
     if (
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -398,7 +410,9 @@ export function HeroOpeningLayer({
     let enterRafId: number | null = null;
 
     const advance = () => {
-      if (document.hidden || introProgressRef.current >= 0.025) return;
+      if (document.hidden || !inViewportRef.current || scrollProgressRef.current > 0.02) {
+        return;
+      }
       setActiveIndex((cur) => {
         const next = (cur + 1) % HERO_STILLS.length;
         setPrevIndex(cur);
@@ -431,7 +445,7 @@ export function HeroOpeningLayer({
       if (enterRafId !== null) window.cancelAnimationFrame(enterRafId);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [entranceSettled, idleActive]);
+  }, [entranceSettled, inViewport]);
 
   // Cache resting desktop PRIYANKA letter geometry (updated ONLY on mount/resize/settle, never per pointermove)
   useEffect(() => {
@@ -446,26 +460,14 @@ export function HeroOpeningLayer({
       const svgRect = svg.getBoundingClientRect();
       if (svgRect.width <= 0 || svgRect.height <= 0) return;
 
-      // Normalize back to u = 0 resting coordinates even if resized slightly scrolled.
-      const scrollScale = Math.max(
-        0.01,
-        1 + range(introProgressRef.current, 0.04, 0.56) * 0.42
-      );
-      const baseWidth = svgRect.width / scrollScale;
-      const baseHeight = svgRect.height / scrollScale;
-      const centerXView = svgRect.left + svgRect.width * 0.5;
-      const centerYView = svgRect.top + svgRect.height * 0.5;
-      const baseLeft = centerXView - baseWidth * 0.5;
-      const baseTop = centerYView - baseHeight * 0.5;
-
-      const scaleX = baseWidth / DESK_SVG_WIDTH;
-      const scaleY = baseHeight / DESK_SVG_HEIGHT;
+      const scaleX = svgRect.width / DESK_SVG_WIDTH;
+      const scaleY = svgRect.height / DESK_SVG_HEIGHT;
 
       const centers = PRIYANKA_LETTERS.map((spec, idx) => {
         const textEl = deskLetterRefs.current[idx];
         if (!textEl) {
-          const cx = baseLeft + spec.deskX * scaleX;
-          const cy = baseTop + DESK_SVG_HEIGHT * 0.5 * scaleY;
+          const cx = svgRect.left + spec.deskX * scaleX;
+          const cy = svgRect.top + DESK_SVG_HEIGHT * 0.5 * scaleY;
           return {
             cx,
             cy,
@@ -476,9 +478,9 @@ export function HeroOpeningLayer({
           };
         }
         const bbox = textEl.getBBox();
-        const left = baseLeft + bbox.x * scaleX;
+        const left = svgRect.left + bbox.x * scaleX;
         const right = left + bbox.width * scaleX;
-        const top = baseTop + bbox.y * scaleY;
+        const top = svgRect.top + bbox.y * scaleY;
         const bottom = top + bbox.height * scaleY;
         return {
           cx: left + bbox.width * 0.5 * scaleX,
@@ -508,7 +510,7 @@ export function HeroOpeningLayer({
       letterGeometryRef.current = {
         scaleX,
         scaleY,
-        haloRadius: Math.max(200, baseWidth * 0.19),
+        haloRadius: Math.max(200, svgRect.width * 0.19),
         wordBounds,
         centers,
       };
@@ -535,7 +537,267 @@ export function HeroOpeningLayer({
     };
   }, [entranceSettled]);
 
-  // Restrained desktop fine-pointer tracking (disabled on touch devices, during opening, & on scroll)
+  // Self-contained on-demand rAF loop for desktop pointer parallax & PRIYANKA silk hover fill (sleeps when idle)
+  const runMotionLoopRef = useRef<() => void>(() => {});
+  const stepPointerMotion = useCallback((now: number) => {
+    const dt =
+      lastTickAtRef.current > 0
+        ? Math.min(50, Math.max(1, now - lastTickAtRef.current))
+        : 16.67;
+    lastTickAtRef.current = now;
+    const alpha = 1 - Math.pow(0.86, dt / (1000 / 60));
+
+    const allowPointer =
+      finePointerRef.current &&
+      entranceSettledRef.current &&
+      inViewportRef.current &&
+      scrollProgressRef.current <= 0.02 &&
+      !document.hidden;
+
+    let needsMoreFrames = false;
+
+    if (portraitParallaxRef.current) {
+      const tx =
+        allowPointer && pointerCoordsRef.current.active
+          ? pointerTargetRef.current.nx
+          : 0;
+      const ty =
+        allowPointer && pointerCoordsRef.current.active
+          ? pointerTargetRef.current.ny
+          : 0;
+      const cur = pointerCurrentRef.current;
+      cur.nx += (tx - cur.nx) * alpha;
+      cur.ny += (ty - cur.ny) * alpha;
+
+      if (Math.abs(cur.nx - tx) > 0.0015 || Math.abs(cur.ny - ty) > 0.0015) {
+        needsMoreFrames = true;
+      }
+
+      if (Math.abs(cur.nx) > 0.0015 || Math.abs(cur.ny) > 0.0015) {
+        portraitParallaxRef.current.style.transform = `translate3d(${(cur.nx * 7).toFixed(2)}px, ${(cur.ny * 4.5).toFixed(2)}px, 0)`;
+      } else if (portraitParallaxRef.current.style.transform) {
+        cur.nx = 0;
+        cur.ny = 0;
+        portraitParallaxRef.current.style.transform = "";
+      }
+    }
+
+    const proxies = deskLetterProxyRefs.current;
+    const fillEls = letterFillRefs.current;
+    const fillStops = fillStopRefs.current;
+    const fillProgress = letterFillProgressRef.current;
+    const geom = letterGeometryRef.current;
+    const ptr = pointerCoordsRef.current;
+    const letterStates = letterStatesRef.current;
+    const wave = wordWaveRef.current;
+
+    const isWordHovered =
+      allowPointer &&
+      ptr.active &&
+      geom !== null &&
+      ptr.x >= geom.wordBounds.left - 24 &&
+      ptr.x <= geom.wordBounds.right + 24 &&
+      ptr.y >= geom.wordBounds.top - 20 &&
+      ptr.y <= geom.wordBounds.bottom + 20;
+
+    if (isWordHovered && geom) {
+      if (!wave.hovered) {
+        wave.hovered = true;
+        let bestIdx = 0;
+        let bestDx = Number.POSITIVE_INFINITY;
+        for (let k = 0; k < geom.centers.length; k += 1) {
+          const d = Math.abs(ptr.x - geom.centers[k].cx);
+          if (d < bestDx) {
+            bestDx = d;
+            bestIdx = k;
+          }
+        }
+        wave.anchorIdx = bestIdx;
+      }
+      if (wave.progress < 1) {
+        wave.progress = Math.min(1, wave.progress + dt / 1550);
+        needsMoreFrames = true;
+      }
+    } else {
+      wave.hovered = false;
+      if (wave.progress > 0) {
+        wave.progress = Math.max(0, wave.progress - dt / 820);
+        needsMoreFrames = true;
+      }
+    }
+
+    const maxAnchorDist = Math.max(
+      1,
+      wave.anchorIdx,
+      PRIYANKA_LETTERS.length - 1 - wave.anchorIdx
+    );
+
+    for (let i = 0; i < PRIYANKA_LETTERS.length; i += 1) {
+      const proxy = proxies[i];
+      if (!proxy) continue;
+
+      let targetX = 0;
+      let targetY = 0;
+      let targetScale = 1;
+      let targetRot = 0;
+
+      if (allowPointer && ptr.active && geom) {
+        const center = geom.centers[i];
+        const dx = ptr.x - center.cx;
+        const dy = ptr.y - center.cy;
+        const dist = Math.hypot(dx, dy);
+        const prox = Math.exp(
+          -1.45 * (dist / geom.haloRadius) * (dist / geom.haloRadius)
+        );
+
+        if (prox > 0.002) {
+          const dirNorm = Math.hypot(dx, dy, 170);
+          targetX = (dx / dirNorm) * 16 * prox;
+          targetY = (dy / dirNorm) * 12 * prox;
+          targetScale = 1 + 0.032 * prox;
+          targetRot = Math.max(
+            -0.85,
+            Math.min(0.85, (dx / geom.haloRadius) * 1.15 * prox)
+          );
+        }
+      }
+
+      const distNorm = Math.abs(i - wave.anchorIdx) / maxAnchorDist;
+      const targetFill = isWordHovered
+        ? clamp01((wave.progress - distNorm * 0.44) / 0.56)
+        : 0;
+      const prevFill = fillProgress[i];
+      const nextFill = isWordHovered
+        ? targetFill > prevFill
+          ? Math.min(targetFill, prevFill + dt / 720)
+          : targetFill
+        : Math.max(0, prevFill - dt / 780);
+
+      if (nextFill !== prevFill) {
+        fillProgress[i] = nextFill;
+        if (nextFill > 0 && nextFill < 1) {
+          needsMoreFrames = true;
+        } else if (!isWordHovered && nextFill > 0) {
+          needsMoreFrames = true;
+        }
+        const fillEl = fillEls[i];
+        const stops = fillStops[i];
+        if (fillEl && stops) {
+          if (nextFill <= 0.001) {
+            fillEl.style.opacity = "0";
+            fillEl.style.visibility = "hidden";
+            if (!fillEl.getAttribute("mask")) {
+              fillEl.setAttribute("mask", `url(#priyanka-fill-mask-${i})`);
+            }
+          } else if (nextFill >= 0.995) {
+            fillEl.removeAttribute("mask");
+            fillEl.style.visibility = "visible";
+            fillEl.style.opacity = "1";
+          } else {
+            if (!fillEl.getAttribute("mask")) {
+              fillEl.setAttribute("mask", `url(#priyanka-fill-mask-${i})`);
+            }
+            const eased =
+              nextFill < 0.5
+                ? 4 * nextFill * nextFill * nextFill
+                : 1 - Math.pow(-2 * nextFill + 2, 3) / 2;
+            const lead = eased * 1.32;
+            const o1 = Math.max(0, Math.min(1, lead - 0.3));
+            const o2 = Math.max(0, Math.min(1, lead - 0.15));
+            const o3 = Math.max(0, Math.min(1, lead - 0.02));
+            const o4 = Math.max(0, Math.min(1, lead));
+            stops.s1?.setAttribute("offset", `${(o1 * 100).toFixed(2)}%`);
+            stops.s2?.setAttribute("offset", `${(o2 * 100).toFixed(2)}%`);
+            stops.s3?.setAttribute("offset", `${(o3 * 100).toFixed(2)}%`);
+            stops.s4?.setAttribute("offset", `${(o4 * 100).toFixed(2)}%`);
+            fillEl.style.visibility = "visible";
+            fillEl.style.opacity = String(Math.min(1, eased * 4.5));
+          }
+        }
+      } else if (Math.abs(targetFill - prevFill) > 0.001) {
+        needsMoreFrames = true;
+      }
+
+      const st = letterStates[i];
+      st.x += (targetX - st.x) * alpha;
+      st.y += (targetY - st.y) * alpha;
+      st.scale += (targetScale - st.scale) * alpha;
+      st.rot += (targetRot - st.rot) * alpha;
+
+      if (
+        Math.abs(st.x - targetX) > 0.02 ||
+        Math.abs(st.y - targetY) > 0.02 ||
+        Math.abs(st.scale - targetScale) > 0.0002 ||
+        Math.abs(st.rot - targetRot) > 0.005
+      ) {
+        needsMoreFrames = true;
+      }
+
+      const atRest =
+        Math.abs(st.x) < 0.02 &&
+        Math.abs(st.y) < 0.02 &&
+        Math.abs(st.scale - 1) < 0.0002 &&
+        Math.abs(st.rot) < 0.005;
+
+      if (atRest) {
+        st.x = 0;
+        st.y = 0;
+        st.scale = 1;
+        st.rot = 0;
+        if (proxy.style.transform) {
+          proxy.style.transform = "";
+        }
+      } else if (geom) {
+        const svgX = (st.x / geom.scaleX).toFixed(2);
+        const svgY = (st.y / geom.scaleY).toFixed(2);
+        proxy.style.transform = `translate(${svgX}px, ${svgY}px) rotate(${st.rot.toFixed(3)}deg) scale(${st.scale.toFixed(4)})`;
+      }
+    }
+
+    if (needsMoreFrames) {
+      rafIdRef.current = window.requestAnimationFrame(runMotionLoopRef.current);
+    } else {
+      rafIdRef.current = null;
+      lastTickAtRef.current = 0;
+    }
+  }, []);
+
+  useEffect(() => {
+    runMotionLoopRef.current = () => {
+      stepPointerMotion(performance.now());
+    };
+  }, [stepPointerMotion]);
+
+  const scheduleMotionLoop = useCallback(() => {
+    if (rafIdRef.current === null && typeof window !== "undefined") {
+      rafIdRef.current = window.requestAnimationFrame(runMotionLoopRef.current);
+    }
+  }, []);
+
+  // Pause portrait rotation and pointer effects cleanly when hero leaves the viewport
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries[0]?.isIntersecting ?? true;
+        inViewportRef.current = visible;
+        setInViewport(visible);
+        if (!visible) {
+          pointerCoordsRef.current.active = false;
+          pointerTargetRef.current.nx = 0;
+          pointerTargetRef.current.ny = 0;
+          scheduleMotionLoop();
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [scheduleMotionLoop]);
+
+  // Restrained desktop fine-pointer tracking (disabled on touch devices & reduced motion)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const isFine =
@@ -546,7 +808,7 @@ export function HeroOpeningLayer({
 
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
-      if (!entranceSettledRef.current || introProgressRef.current >= 0.025) return;
+      if (!entranceSettledRef.current || !inViewportRef.current) return;
       pointerCoordsRef.current.x = e.clientX;
       pointerCoordsRef.current.y = e.clientY;
       pointerCoordsRef.current.active = true;
@@ -554,12 +816,14 @@ export function HeroOpeningLayer({
       const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
       pointerTargetRef.current.nx = Math.max(-1, Math.min(1, nx));
       pointerTargetRef.current.ny = Math.max(-1, Math.min(1, ny));
+      scheduleMotionLoop();
     };
 
     const onPointerLeave = () => {
       pointerCoordsRef.current.active = false;
       pointerTargetRef.current.nx = 0;
       pointerTargetRef.current.ny = 0;
+      scheduleMotionLoop();
     };
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
@@ -567,247 +831,109 @@ export function HeroOpeningLayer({
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("mouseleave", onPointerLeave);
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
     };
-  }, []);
+  }, [scheduleMotionLoop]);
 
-  // Unified single-rAF scroll, portrait parallax & per-letter proximity updater
+  const handleScrollDown = () => {
+    if (onAdvanceSection) {
+      onAdvanceSection();
+      return;
+    }
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({
+      top: window.innerHeight,
+      behavior: prefersReduced ? "auto" : "smooth",
+    });
+  };
+
   useEffect(() => {
-    const applyFrame = ({ introProgress, timestampMs }: ScrollHeroSyncState) => {
-      const u = clamp01(introProgress);
-      introProgressRef.current = u;
+    activeStillRef.current = HERO_STILLS[activeIndex];
+  }, [activeIndex]);
 
-      const now = timestampMs ?? performance.now();
-      const dt =
-        lastTickAtRef.current > 0
-          ? Math.min(50, Math.max(1, now - lastTickAtRef.current))
-          : 16.67;
-      lastTickAtRef.current = now;
-      const alpha = 1 - Math.pow(0.86, dt / (1000 / 60));
+  // 4-stage cinema transition choreography driven smoothly from master timeline progress (0 -> 1)
+  useEffect(() => {
+    if (!registerHeroUpdater) return;
 
-      // Scroll takes absolute priority: cancel unfinished entrance tweens & stop rotation
-      if (u >= 0.02 && !scrollLockRef.current) {
-        scrollLockRef.current = true;
-        if (entranceTlRef.current?.isActive()) {
-          entranceTlRef.current.progress(1).kill();
-          entranceSettledRef.current = true;
-          setEntranceSettled(true);
-        }
+    const applyTransitionProgress = (rawP: number) => {
+      const p = clamp01(rawP);
+      const prevP = scrollProgressRef.current;
+      scrollProgressRef.current = p;
+
+      // Release desktop pointer hover/parallax cleanly during transition, re-enable once returned to rest
+      if (p > 0.002 && prevP <= 0.002) {
         pointerCoordsRef.current.active = false;
         pointerTargetRef.current.nx = 0;
         pointerTargetRef.current.ny = 0;
-        setIdleActive(false);
-        setPrevIndex(null);
-      } else if (u < 0.012 && scrollLockRef.current) {
-        scrollLockRef.current = false;
-        setIdleActive(true);
+        scheduleMotionLoop();
+      } else if (p <= 0.002 && prevP > 0.002) {
+        scheduleMotionLoop();
       }
 
-      if (rootRef.current) {
-        rootRef.current.style.visibility = u >= 0.985 ? "hidden" : "visible";
-      }
+      const prefersReduced =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const isDesktop =
+        typeof window !== "undefined" && window.innerWidth >= 768;
+      const still = activeStillRef.current;
 
-      // Pointer interactions are strictly limited to settled State A on desktop fine pointers
-      const allowPointer =
-        finePointerRef.current &&
-        entranceSettledRef.current &&
-        !scrollLockRef.current &&
-        u < 0.025 &&
-        !document.hidden;
-
-      if (portraitParallaxRef.current) {
-        const tx = allowPointer && pointerCoordsRef.current.active ? pointerTargetRef.current.nx : 0;
-        const ty = allowPointer && pointerCoordsRef.current.active ? pointerTargetRef.current.ny : 0;
-        const cur = pointerCurrentRef.current;
-        cur.nx += (tx - cur.nx) * alpha;
-        cur.ny += (ty - cur.ny) * alpha;
-
-        if (Math.abs(cur.nx) > 0.0015 || Math.abs(cur.ny) > 0.0015) {
-          portraitParallaxRef.current.style.transform = `translate3d(${(cur.nx * 7).toFixed(2)}px, ${(cur.ny * 4.5).toFixed(2)}px, 0)`;
-        } else if (portraitParallaxRef.current.style.transform) {
-          cur.nx = 0;
-          cur.ny = 0;
-          portraitParallaxRef.current.style.transform = "";
+      // Stage 1 -> Stage 2 -> Stage 3 -> Stage 4 fixed deep-black interstitial veil + centered quote
+      if (blackStageBackdropRef.current) {
+        if (p <= 0.002 || p >= 0.998) {
+          blackStageBackdropRef.current.style.opacity = "0";
+          blackStageBackdropRef.current.style.visibility = "hidden";
+        } else {
+          const blackIn = smooth(range(p, 0.2, 0.47));
+          const blackOut = smooth(range(p, 0.78, 0.995));
+          const veilOpacity = blackIn * (1 - blackOut);
+          blackStageBackdropRef.current.style.visibility =
+            veilOpacity <= 0.002 ? "hidden" : "visible";
+          blackStageBackdropRef.current.style.opacity = String(veilOpacity);
         }
       }
 
-      const proxies = deskLetterProxyRefs.current;
-      const fillEls = letterFillRefs.current;
-      const fillStops = fillStopRefs.current;
-      const fillProgress = letterFillProgressRef.current;
-      const geom = letterGeometryRef.current;
-      const ptr = pointerCoordsRef.current;
-      const letterStates = letterStatesRef.current;
-      const wave = wordWaveRef.current;
-
-      const isWordHovered =
-        allowPointer &&
-        ptr.active &&
-        geom !== null &&
-        ptr.x >= geom.wordBounds.left - 24 &&
-        ptr.x <= geom.wordBounds.right + 24 &&
-        ptr.y >= geom.wordBounds.top - 20 &&
-        ptr.y <= geom.wordBounds.bottom + 20;
-
-      if (isWordHovered && geom) {
-        if (!wave.hovered) {
-          wave.hovered = true;
-          // Anchor wave origin at whichever letter cursor entered closest to
-          let bestIdx = 0;
-          let bestDx = Number.POSITIVE_INFINITY;
-          for (let k = 0; k < geom.centers.length; k += 1) {
-            const d = Math.abs(ptr.x - geom.centers[k].cx);
-            if (d < bestDx) {
-              bestDx = d;
-              bestIdx = k;
-            }
-          }
-          wave.anchorIdx = bestIdx;
-        }
-        wave.progress = Math.min(1, wave.progress + dt / 1550);
-      } else {
-        wave.hovered = false;
-        wave.progress = Math.max(0, wave.progress - dt / 820);
-      }
-
-      const maxAnchorDist = Math.max(
-        1,
-        wave.anchorIdx,
-        PRIYANKA_LETTERS.length - 1 - wave.anchorIdx
-      );
-
-      for (let i = 0; i < PRIYANKA_LETTERS.length; i += 1) {
-        const proxy = proxies[i];
-        if (!proxy) continue;
-
-        let targetX = 0;
-        let targetY = 0;
-        let targetScale = 1;
-        let targetRot = 0;
-
-        if (allowPointer && ptr.active && geom) {
-          const center = geom.centers[i];
-          const dx = ptr.x - center.cx;
-          const dy = ptr.y - center.cy;
-          const dist = Math.hypot(dx, dy);
-          const prox = Math.exp(
-            -1.45 * (dist / geom.haloRadius) * (dist / geom.haloRadius)
-          );
-
-          if (prox > 0.002) {
-            const dirNorm = Math.hypot(dx, dy, 170);
-            targetX = (dx / dirNorm) * 16 * prox;
-            targetY = (dy / dirNorm) * 12 * prox;
-            targetScale = 1 + 0.032 * prox;
-            targetRot = Math.max(
-              -0.85,
-              Math.min(0.85, (dx / geom.haloRadius) * 1.15 * prox)
-            );
-          }
-        }
-
-        // Cascading liquid silk-ink white fill across ALL 8 letters when hovering PRIYANKA
-        const distNorm = Math.abs(i - wave.anchorIdx) / maxAnchorDist;
-        const targetFill = isWordHovered
-          ? clamp01((wave.progress - distNorm * 0.44) / 0.56)
-          : 0;
-        const prevFill = fillProgress[i];
-        const nextFill = isWordHovered
-          ? targetFill > prevFill
-            ? Math.min(targetFill, prevFill + dt / 720)
-            : targetFill
-          : Math.max(0, prevFill - dt / 780);
-
-        if (nextFill !== prevFill) {
-          fillProgress[i] = nextFill;
-          const fillEl = fillEls[i];
-          const stops = fillStops[i];
-          if (fillEl && stops) {
-            if (nextFill <= 0.001) {
-              fillEl.style.opacity = "0";
-              fillEl.style.visibility = "hidden";
-              if (!fillEl.getAttribute("mask")) {
-                fillEl.setAttribute("mask", `url(#priyanka-fill-mask-${i})`);
-              }
-            } else if (nextFill >= 0.995) {
-              // Remove mask at 100% so every serif & ascender renders crisp pure #FFFFFF with zero clipping
-              fillEl.removeAttribute("mask");
-              fillEl.style.visibility = "visible";
-              fillEl.style.opacity = "1";
-            } else {
-              if (!fillEl.getAttribute("mask")) {
-                fillEl.setAttribute("mask", `url(#priyanka-fill-mask-${i})`);
-              }
-              const eased =
-                nextFill < 0.5
-                  ? 4 * nextFill * nextFill * nextFill
-                  : 1 - Math.pow(-2 * nextFill + 2, 3) / 2;
-              const lead = eased * 1.32;
-              const o1 = Math.max(0, Math.min(1, lead - 0.30));
-              const o2 = Math.max(0, Math.min(1, lead - 0.15));
-              const o3 = Math.max(0, Math.min(1, lead - 0.02));
-              const o4 = Math.max(0, Math.min(1, lead));
-              stops.s1?.setAttribute("offset", `${(o1 * 100).toFixed(2)}%`);
-              stops.s2?.setAttribute("offset", `${(o2 * 100).toFixed(2)}%`);
-              stops.s3?.setAttribute("offset", `${(o3 * 100).toFixed(2)}%`);
-              stops.s4?.setAttribute("offset", `${(o4 * 100).toFixed(2)}%`);
-              fillEl.style.visibility = "visible";
-              fillEl.style.opacity = String(Math.min(1, eased * 4.5));
-            }
-          }
-        }
-
-        const st = letterStates[i];
-        st.x += (targetX - st.x) * alpha;
-        st.y += (targetY - st.y) * alpha;
-        st.scale += (targetScale - st.scale) * alpha;
-        st.rot += (targetRot - st.rot) * alpha;
-
-        const atRest =
-          Math.abs(st.x) < 0.02 &&
-          Math.abs(st.y) < 0.02 &&
-          Math.abs(st.scale - 1) < 0.0002 &&
-          Math.abs(st.rot) < 0.005;
-
-        if (atRest) {
-          st.x = 0;
-          st.y = 0;
-          st.scale = 1;
-          st.rot = 0;
-          if (proxy.style.transform) {
-            proxy.style.transform = "";
-          }
-        } else if (geom) {
-          const svgX = (st.x / geom.scaleX).toFixed(2);
-          const svgY = (st.y / geom.scaleY).toFixed(2);
-          proxy.style.transform = `translate(${svgX}px, ${svgY}px) rotate(${st.rot.toFixed(3)}deg) scale(${st.scale.toFixed(4)})`;
-        }
-      }
-
-      // Canvas scrim stays opaque until State C hands off to Aadhya 0001
-      if (veilRef.current) {
-        const veilFade = smooth(range(u, 0.66, 0.96));
-        veilRef.current.style.opacity = String(1 - veilFade);
-      }
-
-      // State B: Hero portrait settles toward darkness before Title Entry
+      // Stage 1: Progressive focal zoom into active hero portrait while darkening smoothly toward black
       if (portraitScrollRef.current) {
-        const pScale = 1 + range(u, 0.04, 0.6) * 0.06;
-        const pFade = smooth(range(u, 0.28, 0.58));
-        portraitScrollRef.current.style.opacity = String(1 - pFade);
-        portraitScrollRef.current.style.transform = `translate3d(0, 0, 0) scale(${pScale.toFixed(4)})`;
+        portraitScrollRef.current.style.transformOrigin = isDesktop
+          ? still.desktopZoomOrigin
+          : still.mobileZoomOrigin;
+
+        if (p <= 0.002) {
+          portraitScrollRef.current.style.opacity = "";
+          portraitScrollRef.current.style.transform = "";
+        } else {
+          const zoomT = smooth(range(p, 0.0, 0.48));
+          const fadeT = smooth(range(p, 0.24, 0.47));
+          const scale = prefersReduced
+            ? 1
+            : 1 + zoomT * (isDesktop ? 0.38 : 0.26);
+          const shiftX = prefersReduced ? 0 : isDesktop ? zoomT * 4.8 : 0;
+          portraitScrollRef.current.style.opacity = String(1 - fadeT);
+          portraitScrollRef.current.style.transform = `translate3d(${shiftX.toFixed(2)}vw, 0, 0) scale(${scale.toFixed(4)})`;
+        }
       }
 
-      // State B: Giant outlined PRIYANKA expands & drifts outward smoothly
+      // Stage 1: Giant outlined PRIYANKA lettering expands gently outward and dissolves
       if (heroTitleScrollRef.current) {
-        const expand = range(u, 0.04, 0.56);
-        const fadeOut = smooth(range(u, 0.22, 0.54));
-        const scale = 1 + expand * 0.42;
-        heroTitleScrollRef.current.style.opacity = String(1 - fadeOut);
-        heroTitleScrollRef.current.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(4)})`;
+        if (p <= 0.002) {
+          heroTitleScrollRef.current.style.opacity = "";
+          heroTitleScrollRef.current.style.transform = "";
+        } else {
+          const expandT = smooth(range(p, 0.03, 0.42));
+          const fadeT = smooth(range(p, 0.09, 0.38));
+          const scale = prefersReduced ? 1 : 1 + expandT * 0.42;
+          heroTitleScrollRef.current.style.opacity = String(1 - fadeT);
+          heroTitleScrollRef.current.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(4)})`;
+        }
       }
 
-      // State B: Signature, Jharkhand, left label & chevron clear rapidly on initial scroll
-      if (u <= 0.005) {
+      // Stage 1: Signature, Jharkhand, vertical label & scroll chevron clear briskly
+      if (p <= 0.002) {
         for (const el of [
           metaDesktopScrollRef.current,
           metaMobileScrollRef.current,
@@ -823,9 +949,11 @@ export function HeroOpeningLayer({
           scrollCueScrollRef.current.style.pointerEvents = "auto";
         }
       } else {
-        const metaFade = smooth(range(u, 0.015, 0.24));
+        const metaFade = smooth(range(p, 0.0, 0.22));
         const metaOpacity = String(1 - metaFade);
-        const metaTransform = `translate3d(0, ${(metaFade * 18).toFixed(2)}px, 0)`;
+        const metaTransform = prefersReduced
+          ? ""
+          : `translate3d(0, ${(metaFade * 16).toFixed(2)}px, 0)`;
 
         if (metaDesktopScrollRef.current) {
           metaDesktopScrollRef.current.style.opacity = metaOpacity;
@@ -841,30 +969,30 @@ export function HeroOpeningLayer({
         if (scrollCueScrollRef.current) {
           scrollCueScrollRef.current.style.opacity = metaOpacity;
           scrollCueScrollRef.current.style.pointerEvents =
-            u < 0.12 ? "auto" : "none";
+            p < 0.08 ? "auto" : "none";
         }
       }
 
-      // State C: Subtle architectural frame lines & "THE ANATOMY OF Beauty."
-      if (frameLinesRef.current) {
-        const lineIn = smooth(range(u, 0.42, 0.56));
-        const lineOut = smooth(range(u, 0.8, 0.94));
-        frameLinesRef.current.style.opacity = String(
-          lineIn * (1 - lineOut) * 0.28
-        );
-      }
-
-      if (titleWrapRef.current) {
-        const tIn = smooth(range(u, 0.46, 0.62));
-        const tOut = smooth(range(u, 0.78, 0.95));
-        const tScale = 0.96 + tIn * 0.04 + tOut * 0.03;
-        titleWrapRef.current.style.opacity = String(tIn * (1 - tOut));
-        titleWrapRef.current.style.transform = `translate3d(0, 0, 0) scale(${tScale.toFixed(4)})`;
+      // Stage 2 & Stage 3: Minimal centered serif quote "Beauty is in the details." -> soft rise & hold, graceful departure
+      if (quoteWrapRef.current) {
+        const qIn = smooth(range(p, 0.47, 0.6));
+        const qOut = smooth(range(p, 0.67, 0.785));
+        const qOpacity = qIn * (1 - qOut);
+        if (qOpacity <= 0.002) {
+          quoteWrapRef.current.style.opacity = "0";
+          quoteWrapRef.current.style.visibility = "hidden";
+          quoteWrapRef.current.style.transform = "";
+        } else {
+          const yPx = prefersReduced ? 0 : (1 - qIn) * 20 - qOut * 14;
+          quoteWrapRef.current.style.visibility = "visible";
+          quoteWrapRef.current.style.opacity = String(qOpacity);
+          quoteWrapRef.current.style.transform = `translate3d(0, ${yPx.toFixed(2)}px, 0)`;
+        }
       }
     };
 
-    return registerHeroUpdater(applyFrame);
-  }, [registerHeroUpdater]);
+    return registerHeroUpdater(applyTransitionProgress);
+  }, [registerHeroUpdater, scheduleMotionLoop]);
 
   const currentStill = HERO_STILLS[activeIndex];
   const outgoingStill = prevIndex !== null ? HERO_STILLS[prevIndex] : null;
@@ -876,26 +1004,24 @@ export function HeroOpeningLayer({
     : [{ still: currentStill, role: "active" as const }];
 
   return (
-    <div
+    <section
+      id="hero"
       ref={rootRef}
-      className="pointer-events-none fixed inset-0 z-10 overflow-hidden select-none"
+      data-chapter-section="0"
+      aria-label="Priyanka Makeover Hero"
+      className="relative h-[100svh] w-full snap-start snap-always overflow-hidden bg-[#0B0B0B] select-none md:h-dvh"
     >
-      {/* Opaque Kohl ground hiding Aadhya frame 0001 until State C -> D handoff */}
-      <div
-        ref={veilRef}
-        aria-hidden="true"
-        className="absolute inset-0 bg-[#0B0B0B] will-change-[opacity]"
-      />
+      <div className="relative h-full w-full overflow-hidden">
 
-      {/* Portrait Layer (Scroll outer -> Pointer parallax mid -> GSAP entrance inner) */}
-      <div
-        ref={portraitScrollRef}
-        className="absolute inset-0 will-change-[opacity,transform]"
-      >
+        {/* Portrait Layer (Scroll outer -> Pointer parallax mid -> GSAP entrance inner) */}
         <div
-          ref={portraitParallaxRef}
-          className="h-full w-full will-change-transform"
+          ref={portraitScrollRef}
+          className="pointer-events-none absolute inset-0 will-change-[opacity,transform]"
         >
+          <div
+            ref={portraitParallaxRef}
+            className="h-full w-full will-change-transform"
+          >
           <div
             ref={portraitEntranceRef}
             style={{ opacity: revealed ? undefined : 0 }}
@@ -970,27 +1096,27 @@ export function HeroOpeningLayer({
         </div>
       </div>
 
-      {/* Desktop Left Vertical Editorial Annotation */}
-      <div
-        ref={leftLabelScrollRef}
-        aria-hidden="true"
-        className="hidden md:flex fixed left-5 top-1/2 -translate-y-1/2 items-center will-change-[opacity]"
-      >
-        <span
-          ref={leftLabelEntranceRef}
-          style={{ opacity: revealed ? undefined : 0 }}
-          className="origin-center -rotate-90 whitespace-nowrap font-sans text-[9px] font-medium uppercase tracking-[0.42em] text-[#F4F0EA]/72"
+        {/* Desktop Left Vertical Editorial Annotation */}
+        <div
+          ref={leftLabelScrollRef}
+          aria-hidden="true"
+          className="pointer-events-none hidden md:flex absolute left-5 top-1/2 -translate-y-1/2 items-center will-change-[opacity]"
         >
-          MAKEUP · BEAUTY · BRIDAL
-        </span>
-      </div>
+          <span
+            ref={leftLabelEntranceRef}
+            style={{ opacity: revealed ? undefined : 0 }}
+            className="origin-center -rotate-90 whitespace-nowrap font-sans text-[9px] font-medium uppercase tracking-[0.42em] text-[#F4F0EA]/72"
+          >
+            MAKEUP · BEAUTY · BRIDAL
+          </span>
+        </div>
 
-      {/* Kinetic Outlined PRIYANKA Typography (Scroll outer -> Independent per-letter cursor <g> -> GSAP entrance <text>) */}
-      <div
-        ref={heroTitleScrollRef}
-        aria-hidden="true"
-        className="absolute inset-0 flex items-center justify-center will-change-[opacity,transform]"
-      >
+        {/* Kinetic Outlined PRIYANKA Typography (Scroll outer -> Independent per-letter cursor <g> -> GSAP entrance <text>) */}
+        <div
+          ref={heroTitleScrollRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center will-change-[opacity,transform]"
+        >
         <div className="flex h-full w-full items-center justify-center">
           {/* Desktop SVG */}
           <svg
@@ -1168,11 +1294,11 @@ export function HeroOpeningLayer({
         </div>
       </div>
 
-      {/* Desktop Handwritten Signature + JHARKHAND (Lower-Right) */}
-      <div
-        ref={metaDesktopScrollRef}
-        className="hidden md:flex flex-col items-center fixed right-[11vw] bottom-[15dvh] text-center will-change-[opacity,transform]"
-      >
+        {/* Desktop Handwritten Signature + JHARKHAND (Lower-Right) */}
+        <div
+          ref={metaDesktopScrollRef}
+          className="pointer-events-none hidden md:flex flex-col items-center absolute right-[11vw] bottom-[15dvh] text-center will-change-[opacity,transform]"
+        >
         <div
           ref={sigClipDeskRef}
           style={{
@@ -1198,11 +1324,11 @@ export function HeroOpeningLayer({
         </p>
       </div>
 
-      {/* Mobile Signature + JHARKHAND */}
-      <div
-        ref={metaMobileScrollRef}
-        className="md:hidden fixed inset-x-0 bottom-[max(8.5dvh,env(safe-area-inset-bottom)+52px)] flex flex-col items-center text-center will-change-[opacity,transform]"
-      >
+        {/* Mobile Signature + JHARKHAND */}
+        <div
+          ref={metaMobileScrollRef}
+          className="pointer-events-none md:hidden inset-x-0 bottom-[max(8.5dvh,env(safe-area-inset-bottom)+52px)] absolute flex flex-col items-center text-center will-change-[opacity,transform]"
+        >
         <div
           ref={sigClipMobRef}
           style={{
@@ -1223,60 +1349,56 @@ export function HeroOpeningLayer({
         </p>
       </div>
 
-      {/* Bottom Scroll Chevron Cue */}
-      <button
-        ref={scrollCueScrollRef}
-        type="button"
-        aria-label="Scroll into The Anatomy of Beauty"
-        onClick={onEnterCinematic}
-        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 p-2 text-[#F4F0EA]/80 hover:text-[#B69A70] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#B69A70] md:bottom-6 will-change-[opacity]"
-      >
-        <span
-          ref={scrollCueEntranceRef}
-          style={{ opacity: revealed ? undefined : 0 }}
-          className="block"
+        {/* Bottom Scroll Chevron Cue */}
+        <button
+          ref={scrollCueScrollRef}
+          type="button"
+          aria-label="Scroll down"
+          onClick={handleScrollDown}
+          className="pointer-events-auto absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 p-2 text-[#F4F0EA]/80 hover:text-[#B69A70] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#B69A70] md:bottom-6 will-change-[opacity,transform]"
         >
-          <svg
-            viewBox="0 0 24 24"
-            className="animate-scroll-cue h-4 w-4 md:h-5 md:w-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.25"
+          <span
+            ref={scrollCueEntranceRef}
+            style={{ opacity: revealed ? undefined : 0 }}
+            className="block"
           >
-            <path
-              d="M6 9l6 6 6-6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
-      </button>
+            <svg
+              viewBox="0 0 24 24"
+              className="animate-scroll-cue h-4 w-4 md:h-5 md:w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.25"
+            >
+              <path
+                d="M6 9l6 6 6-6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+        </button>
 
-      {/* State C: Subtle architectural flanking hairlines */}
-      <div
-        ref={frameLinesRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-0 will-change-[opacity]"
-      >
-        <div className="mx-auto flex h-full max-w-4xl items-center justify-between px-8 md:px-16">
-          <div className="h-[64dvh] w-px -rotate-[12deg] bg-gradient-to-b from-transparent via-[#F4F0EA]/70 to-transparent" />
-          <div className="h-[64dvh] w-px rotate-[12deg] bg-gradient-to-b from-transparent via-[#F4F0EA]/70 to-transparent" />
+        {/* Stage 2-4 Full-Viewport Deep-Black Curtain + Centered Quote (fixed over page only during active hero <-> chapter-look transition) */}
+        <div
+          ref={blackStageBackdropRef}
+          aria-hidden="true"
+          style={{ opacity: 0, visibility: "hidden" }}
+          className="pointer-events-none fixed inset-0 z-[25] flex items-center justify-center bg-[#000000] px-6 will-change-[opacity]"
+        >
+          <div
+            ref={quoteWrapRef}
+            style={{ opacity: 0, visibility: "hidden" }}
+            className="will-change-[opacity,transform]"
+          >
+            <blockquote className="mx-auto max-w-3xl text-center">
+              <p className="font-display text-[clamp(1.75rem,3.9vw,3.75rem)] font-normal leading-[1.22] tracking-[0.015em] text-[#F4F0EA]">
+                Beauty is in the{" "}
+                <span className="italic text-[#F4F0EA]">details.</span>
+              </p>
+            </blockquote>
+          </div>
         </div>
       </div>
-
-      {/* State C: Centered "THE ANATOMY OF Beauty." Title Handoff */}
-      <div
-        ref={titleWrapRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center opacity-0 will-change-[opacity,transform]"
-      >
-        <span className="font-sans text-[10px] font-medium uppercase tracking-[0.44em] text-[#B69A70] md:text-[11px]">
-          THE ANATOMY OF
-        </span>
-        <h2 className="mt-2 font-display text-[clamp(2.8rem,7vw,5.4rem)] font-normal italic leading-none tracking-[0.01em] text-[#F4F0EA]">
-          Beauty.
-        </h2>
-      </div>
-    </div>
+    </section>
   );
 }

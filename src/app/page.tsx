@@ -1,5 +1,5 @@
-import { ScrollCanvasExperience } from "@/components/scroll/ScrollCanvasExperience";
+import { LandingExperience } from "@/components/hero/LandingExperience";
 
 export default function Home() {
-  return <ScrollCanvasExperience />;
+  return <LandingExperience />;
 }

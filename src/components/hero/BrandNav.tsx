@@ -2,28 +2,72 @@
 
 import { useEffect, useState } from "react";
 
+export type BrandDrawerMode = "closed" | "menu" | "enquire";
+
 export interface BrandNavProps {
   visible: boolean;
-  onNavigateSection: (section: "hero" | "aadhya" | "meera") => void;
+  drawerMode?: BrandDrawerMode;
+  onDrawerModeChange?: (mode: BrandDrawerMode) => void;
+  onNavigateSection?: (index: number) => void;
 }
 
-export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
-  const [drawerMode, setDrawerMode] = useState<"closed" | "menu" | "enquire">(
-    "closed"
-  );
+export function BrandNav({
+  visible,
+  drawerMode: controlledMode,
+  onDrawerModeChange,
+  onNavigateSection,
+}: BrandNavProps) {
+  const [internalMode, setInternalMode] = useState<BrandDrawerMode>("closed");
+  const drawerMode = controlledMode ?? internalMode;
+  const setDrawerMode = (
+    next: BrandDrawerMode | ((prev: BrandDrawerMode) => BrandDrawerMode)
+  ) => {
+    const resolved =
+      typeof next === "function" ? next(drawerMode) : next;
+    if (onDrawerModeChange) {
+      onDrawerModeChange(resolved);
+    } else {
+      setInternalMode(resolved);
+    }
+  };
 
   useEffect(() => {
     if (drawerMode === "closed") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDrawerMode("closed");
+      if (e.key === "Escape") {
+        if (onDrawerModeChange) onDrawerModeChange("closed");
+        else setInternalMode("closed");
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerMode]);
+  }, [drawerMode, onDrawerModeChange]);
 
-  const navigateAndClose = (section: "hero" | "aadhya" | "meera") => {
+  const navigateTo = (index: number, selector?: string) => {
     setDrawerMode("closed");
-    onNavigateSection(section);
+    if (onNavigateSection) {
+      onNavigateSection(index);
+      return;
+    }
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = prefersReduced ? "auto" : "smooth";
+
+    if (!selector) {
+      window.scrollTo({ top: 0, behavior });
+      return;
+    }
+    const target = document.querySelector<HTMLElement>(selector);
+    if (target) {
+      target.scrollIntoView({ behavior, block: "start" });
+    }
+  };
+
+  const scrollToTop = () => navigateTo(0);
+
+  const handleLookbookClick = () => {
+    navigateTo(1, "#chapter-look");
   };
 
   return (
@@ -64,7 +108,7 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
           {/* Center: PRIYANKA MAKEOVER wordmark */}
           <button
             type="button"
-            onClick={() => navigateAndClose("hero")}
+            onClick={scrollToTop}
             className="pointer-events-auto flex flex-col items-center text-center focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#B69A70]"
           >
             <span className="font-display text-[15px] font-normal leading-none tracking-[0.18em] text-[#F4F0EA] md:text-[19px] md:tracking-[0.2em]">
@@ -79,7 +123,7 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
           <div className="flex flex-1 items-center justify-end gap-7 md:gap-8">
             <button
               type="button"
-              onClick={() => navigateAndClose("aadhya")}
+              onClick={handleLookbookClick}
               className="pointer-events-auto font-sans text-[10px] font-medium uppercase tracking-[0.28em] text-[#F4F0EA]/90 transition-colors hover:text-[#B69A70] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#B69A70] md:text-[11px]"
             >
               LOOKBOOK
@@ -111,7 +155,7 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
           aria-label={
             drawerMode === "enquire" ? "Studio enquiry" : "Editorial navigation"
           }
-          className="fixed inset-0 z-50 flex flex-col justify-between bg-[#0B0B0B]/96 px-6 py-7 text-[#F4F0EA] backdrop-blur-sm sm:px-10 md:px-14 md:py-9"
+          className="fixed inset-0 z-50 flex flex-col justify-between bg-[#0B0B0B]/98 px-6 py-7 text-[#F4F0EA] sm:px-10 md:px-14 md:py-9"
         >
           <div className="flex items-center justify-between">
             <span className="font-sans text-[10px] uppercase tracking-[0.34em] text-[#B69A70]">
@@ -130,24 +174,24 @@ export function BrandNav({ visible, onNavigateSection }: BrandNavProps) {
             <div className="my-auto flex flex-col items-start gap-6 md:gap-8">
               <button
                 type="button"
-                onClick={() => navigateAndClose("hero")}
+                onClick={scrollToTop}
                 className="font-display text-4xl tracking-[0.04em] text-[#F4F0EA] transition-colors hover:text-[#B69A70] md:text-6xl"
               >
                 PRIYANKA MAKEOVER
               </button>
               <button
                 type="button"
-                onClick={() => navigateAndClose("aadhya")}
-                className="font-display text-3xl italic tracking-[0.02em] text-[#F4F0EA]/90 transition-colors hover:text-[#B69A70] md:text-5xl"
+                onClick={() => navigateTo(1, "#chapter-look")}
+                className="font-display text-3xl italic tracking-[0.02em] text-[#F4F0EA]/85 transition-colors hover:text-[#B69A70] md:text-5xl"
               >
-                The Anatomy of Beauty. — Aadhya
+                Lookbook &amp; Craft
               </button>
               <button
                 type="button"
-                onClick={() => navigateAndClose("meera")}
-                className="font-display text-3xl italic tracking-[0.02em] text-[#F4F0EA]/90 transition-colors hover:text-[#B69A70] md:text-5xl"
+                onClick={() => navigateTo(2, "#editorial-approach")}
+                className="font-display text-3xl italic tracking-[0.02em] text-[#F4F0EA]/85 transition-colors hover:text-[#B69A70] md:text-5xl"
               >
-                Meera
+                Atelier Philosophy
               </button>
               <button
                 type="button"
